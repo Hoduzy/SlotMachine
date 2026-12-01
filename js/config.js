@@ -1,0 +1,61 @@
+// ─────────────────────────────────────────────────────────────
+//  ROCK BOTTOM — 게임 상수 / 규칙 테이블
+//  (밸런스 조정은 이 파일만 고치면 됨)
+// ─────────────────────────────────────────────────────────────
+
+export const ROWS = 3;
+export const COLS = 5;
+
+// 심볼: 기본 가치 / 출현 가중치
+export const SYMBOLS = {
+  cherry: { name: '체리', value: 2, weight: 22 },
+  lemon:  { name: '레몬', value: 2, weight: 22 },
+  bell:   { name: '종',   value: 3, weight: 18 },
+  gem:    { name: '보석', value: 5, weight: 13 },
+  seven:  { name: '세븐', value: 7, weight: 8 },
+  key:    { name: '열쇠', value: 4, weight: 12 },
+  skull:  { name: '해골', value: 0, weight: 5 },
+};
+export const SYMBOL_IDS = Object.keys(SYMBOLS);
+
+// 패턴 기본 배수
+export const PATTERN_MULT = {
+  h3: 1,        // 가로 왼쪽부터 3연속
+  h4: 2,        // 4연속
+  h5: 4,        // 5연속
+  vertical: 2,  // 세로 한 열 3개
+  vshape: 5,    // V / 역V
+  jackpot: 20,  // 15칸 전부
+};
+
+// V자: 위 왼끝 → 가운데 아래 → 위 오른끝  /  역V자는 그 반대
+export const VSHAPES = [
+  { id: 'v',  name: 'V자',  cells: [[0, 0], [1, 1], [2, 2], [1, 3], [0, 4]] },
+  { id: 'iv', name: '역V자', cells: [[2, 0], [1, 1], [0, 2], [1, 3], [2, 4]] },
+];
+
+export const SKULL_BUST = 3;   // 이 개수 이상이면 그 스핀 당첨금 0
+export const SKULL_HALF = 5;   // 이 개수 이상이면 지갑 절반 손실
+
+export const ROUNDS_PER_DEADLINE = 3;
+
+export const ROUND_OPTIONS = [
+  { id: 'many', spins: 7, coins: 2 },
+  { id: 'few',  spins: 3, coins: 8 },
+];
+
+// 기한별 빚
+export const BASE_DEBTS = [50, 150, 400, 1000, 2500];
+export const DEBT_GROWTH = 2.5;
+export function baseDebt(index) {
+  if (index < BASE_DEBTS.length) return BASE_DEBTS[index];
+  const extra = index - BASE_DEBTS.length + 1;
+  return Math.round(BASE_DEBTS[BASE_DEBTS.length - 1] * Math.pow(DEBT_GROWTH, extra));
+}
+
+export const MAX_CHARMS = 6;
+export const SHOP_SLOTS = 4;
+export const REFRESH_BASE = 3;   // 새로고침 기본 비용 (상점 방문마다 초기화, 할 때마다 +1)
+export const PHONE_OFFERS = 3;
+
+export const SAVE_VERSION = 1;

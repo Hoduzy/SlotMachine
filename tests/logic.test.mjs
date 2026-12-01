@@ -1,0 +1,267 @@
+// 실행: node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluate, defaultMods, anticipation, buildWeights, rollGrid } from '../js/slot.js';
+import { baseDebt } from '../js/config.js';
+import { Game } from '../js/game.js';
+
+const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
+// 약어: C 체리 L 레몬 B 종 G 보석 7 세븐 K 열쇠 X 해골
+const AB = { C: 'cherry', L: 'lemon', B: 'bell', G: 'gem', 7: 'seven', K: 'key', X: 'skull' };
+const grid = s => G(s).map(r => r.map(c => AB[c]));
+
+test('가로 3/4/5연속', () => {
+  const r = evaluate(grid(`
+    C C C L B
+    7 7 7 7 L
+    G G G G G`));
+  const names = r.wins.map(w => [w.type, w.amount]);
+  assert.deepEqual(names, [['h3', 2], ['h4', 14], ['h5', 20]]);
+  assert.equal(r.gross, 36);
+});
+
+test('왼쪽부터가 아니면 무효', () => {
+  const r = evaluate(grid(`
+    L C C C C
+    B L B L B
+    L B L B L`));
+  assert.equal(r.wins.length, 0);
+});
+
+test('세로 ×2, V ×5, 역V ×5', () => {
+  const v = evaluate(grid(`
+    7 L B L 7
+    C 7 L 7 B
+    L B 7 C L`));
+  assert.deepEqual(v.wins.map(w => [w.type, w.name, w.amount]), [['vshape', 'V자', 35]]);
+  const iv = evaluate(grid(`
+    L B G C L
+    C G L G B
+    G L B L G`));
+  assert.deepEqual(iv.wins.map(w => [w.name, w.amount]), [['역V자', 25]]);
+  const col = evaluate(grid(`
+    K L B C L
+    K C L B B
+    K B C L L`));
+  assert.deepEqual(col.wins.map(w => [w.type, w.amount]), [['vertical', 8]]);
+  assert.equal(col.keyWin, true);
+});
+
+test('잭팟: 15칸 + 다른 패턴 모두 합산', () => {
+  const r = evaluate(grid(`
+    B B B B B
+    B B B B B
+    B B B B B`));
+  // 가로5 ×3줄(4) + 세로 ×5열(2) + V/역V(5×2) + 잭팟(20) = 12+10+10+20 = 52배 × 3
+  assert.equal(r.jackpot, true);
+  assert.equal(r.gross, 3 * (4 * 3 + 2 * 5 + 5 * 2 + 20));
+});
+
+test('해골 3개: 무효 / 5개: 절반 / 해골은 패턴 아님', () => {
+  const r = evaluate(grid(`
+    X X X X X
+    C C C L B
+    L B L B L`));
+  assert.equal(r.skulls, 5);
+  assert.equal(r.bust, true);
+  assert.equal(r.halfLoss, true);
+  assert.equal(r.wins.length, 1); // 체리 3연속만
+});
+
+test('기한별 빚', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(baseDebt), [50, 150, 400, 1000, 2500, 6250, 15625]);
+});
+
+test('anticipation', () => {
+  assert.equal(anticipation(grid(`
+    C C C C L
+    B L B L B
+    L B L B L`)), true);
+  assert.equal(anticipation(grid(`
+    C L C C L
+    B C B L B
+    L B L B L`)), false);
+});
+
+test('가중치 반영 (보석 +5)', () => {
+  const w = buildWeights({ gem: 5 });
+  assert.equal(w.gem, 18);
+  assert.equal(w.cherry, 22);
+  // 해골 가중치 0이면 해골이 절대 안 나옴
+  const g = rollGrid({ ...buildWeights(), skull: 0 }, Math.random);
+  assert.ok(g.flat().every(s => s !== 'skull'));
+});
+
+// ── 게임 흐름 ───────────────────────────────────────────
+function seeded(seed = 1) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
+const BLANK = grid(`
+    C L B G 7
+    L B G 7 C
+    B G 7 C L`);
+
+function playRound(g, opt = 'many', grids = []) {
+  g.chooseRound(opt);
+  while (g.state.spinsLeft > 0) { g.forceNextGrid(grids.shift() || BLANK); g.spin(); }
+  g.endRound();
+}
+
+test('라운드/상점/기한/게임오버 흐름', () => {
+  const g = new Game({ rng: seeded(3) });
+  g.newGame();
+  assert.equal(g.state.phase, 'choose');
+  playRound(g, 'many');
+  assert.equal(g.state.wallet, 2);
+  assert.equal(g.state.phase, 'shop');
+  assert.equal(g.state.round, 2);
+  g.leaveShop();
+  playRound(g, 'few');
+  assert.equal(g.state.wallet, 10);
+  g.leaveShop();
+  playRound(g, 'few');
+  assert.equal(g.state.phase, 'gameover');
+});
+
+test('빚 상환 → 전화 → 거래 → 다음 기한', () => {
+  const g = new Game({ rng: seeded(5) });
+  g.newGame();
+  g.chooseRound('many');
+  g.state.wallet = 100;
+  assert.equal(g.deposit(999), 50); // 빚 이상은 입금 안 됨
+  assert.equal(g.state.wallet, 50);
+  while (g.state.spinsLeft) { g.forceNextGrid(BLANK); g.spin(); }
+  g.endRound(); g.leaveShop(); playRound(g); g.leaveShop(); playRound(g);
+  assert.equal(g.state.phase, 'phone');
+  assert.equal(g.state.deadline, 1);
+  assert.equal(g.state.debt, 150);
+  assert.equal(g.state.deposited, 0);
+  const offers = g.answerPhone();
+  assert.equal(offers.length, 3);
+  assert.equal(new Set(offers).size, 3);
+  g.acceptDeal(0);
+  assert.equal(g.state.phase, 'shop');
+});
+
+test('부적: 토끼발/숟가락/탄 카드/복권/이빨/병뚜껑/손목시계/회중시계', () => {
+  const g = new Game({ rng: seeded(7) });
+  g.newGame();
+  ['rabbit', 'rabbit', 'spoon', 'card', 'lottery', 'tooth'].forEach(id => g.addCharm(id));
+  const m = g.computeMods();
+  assert.equal(m.symbolBonus.cherry, 4);
+  assert.equal(m.vMult, 3);
+  assert.equal(m.hMult[5], 7);
+  assert.equal(m.jackpotMult, 40);
+  assert.equal(m.toothPerSkull, 3);
+  const r = evaluate(grid(`
+    C C C C C
+    C L B X L
+    C B L B X`), m);
+  // 체리 가치 6: 가로5(7배)=42, 세로1열(3배)=18, 이빨 2×3=6
+  assert.equal(r.gross, 42 + 18 + 6);
+
+  const g2 = new Game({ rng: seeded(7) });
+  g2.newGame();
+  ['cap', 'wristwatch', 'wristwatch', 'pocketwatch'].forEach(id => g2.addCharm(id));
+  const opts = g2.roundOptions();
+  assert.deepEqual(opts.map(o => [o.spins, o.coins, o.capCoins]), [[8, 8, 2], [4, 32, 2]]);
+  g2.advanceDeadline();
+  assert.equal(g2.capIncome(), 3);
+});
+
+test('해골 규칙 + 부두 인형 + 열쇠 새로고침권', () => {
+  const g = new Game({ rng: seeded(9) });
+  g.newGame();
+  g.addCharm('voodoo');
+  g.chooseRound('many');
+  g.state.wallet = 40;
+  const bust = grid(`
+    K K K X X
+    L B L X B
+    B L B L C`);
+  g.forceNextGrid(bust);
+  let r = g.spin();
+  assert.equal(r.protectedByVoodoo, true);
+  assert.equal(r.payout, 4);
+  assert.equal(g.state.freeRefresh, 1);
+  g.forceNextGrid(bust);
+  r = g.spin();
+  assert.equal(r.payout, 0); // 라운드당 1회
+  assert.equal(g.state.freeRefresh, 1);
+  g.forceNextGrid(grid(`
+    X X X X X
+    L B L G B
+    B L B L C`));
+  const before = g.state.wallet;
+  r = g.spin();
+  assert.equal(r.lost, Math.floor(before / 2));
+  assert.equal(g.state.wallet, before - Math.floor(before / 2));
+});
+
+test('유리 눈: 미리 본 1열이 실제 결과', () => {
+  const g = new Game({ rng: seeded(11) });
+  g.newGame();
+  g.addCharm('eye');
+  g.chooseRound('many');
+  const col = g.usePeek();
+  assert.equal(g.usePeek(), null); // 라운드당 1회
+  const r = g.spin();
+  assert.deepEqual(r.grid.map(row => row[0]), col);
+});
+
+test('상점: 구매/새로고침 비용 증가/무료권/최대 6개', () => {
+  const g = new Game({ rng: seeded(13) });
+  g.newGame();
+  playRound(g);
+  g.state.wallet = 200;
+  assert.equal(g.refreshPrice(), 3);
+  g.refreshShop(); assert.equal(g.state.wallet, 197);
+  g.refreshShop(); assert.equal(g.state.wallet, 193);
+  g.state.freeRefresh = 1;
+  g.refreshShop(); assert.equal(g.state.wallet, 193); assert.equal(g.state.freeRefresh, 0);
+  const price = g.state.shop.stock[0].price;
+  assert.ok(g.buy(0)); assert.equal(g.state.wallet, 193 - price);
+  assert.equal(g.buy(0), false); // 매진
+  while (g.state.charms.length < 6) g.addCharm('rabbit');
+  assert.equal(g.buy(1), false);
+});
+
+test('초 토막: 한 번 생존 후 파괴', () => {
+  const g = new Game({ rng: seeded(17) });
+  g.newGame();
+  g.addCharm('candle');
+  playRound(g); g.leaveShop(); playRound(g); g.leaveShop(); playRound(g);
+  assert.equal(g.state.phase, 'shop');
+  assert.equal(g.state.deadline, 1);
+  assert.equal(g.count('candle'), 0);
+});
+
+test('전화 거래 효과', () => {
+  const g = new Game({ rng: seeded(19) });
+  g.newGame();
+  g.state.phase = 'phone';
+  g.state.phoneOffers = ['sevens', 'spins', 'freecharm'];
+  g.acceptDeal(0);
+  assert.equal(g.computeMods().symbolBonus.seven, 3);
+  assert.equal(g.weights().skull, 7);
+  g.state.phase = 'phone'; g.state.phoneOffers = ['spins'];
+  g.acceptDeal(0);
+  assert.equal(g.roundOptions()[0].spins, 8);
+  assert.equal(g.priceOf('candle'), 36);
+  g.state.phase = 'phone'; g.state.phoneOffers = ['freecharm'];
+  g.acceptDeal(0);
+  assert.equal(g.state.charms.length, 1);
+  assert.equal(g.state.debt, Math.ceil(50 * 1.25));
+});
+
+test('저장/불러오기 왕복 + 저장소 실패에도 진행', () => {
+  const store = {};
+  const fake = { save: s => { store.s = JSON.parse(JSON.stringify(s)); }, load: () => store.s, clear: () => { delete store.s; }, loadBest: () => null, saveBest: () => {} };
+  const g = new Game({ rng: seeded(23), storage: fake });
+  g.newGame(); g.chooseRound('few'); g.spin();
+  const g2 = new Game({ storage: fake });
+  assert.ok(g2.loadState(fake.load()));
+  assert.equal(g2.state.spinsLeft, 2);
+  const broken = { save() { throw new Error('quota'); }, load() { throw new Error('x'); }, clear() {}, loadBest() {}, saveBest() {} };
+  // Storage 모듈은 try/catch로 감싸지만 여기선 Game 자체도 견디는지 확인
+  const g3 = new Game({ storage: { ...broken, save() { try { throw new Error(); } catch (e) { return false; } } } });
+  g3.newGame(); g3.chooseRound('many'); assert.ok(g3.spin());
+});

@@ -1,0 +1,418 @@
+// ─────────────────────────────────────────────────────────────
+//  게임 상태 머신 — 표시 계층(2D UI, 이후 3D 방)과 완전히 분리
+//
+//  phase 흐름:
+//    choose ─(라운드 옵션 선택)→ spin ─(스핀 소진, endRound)→
+//      · 1~2라운드 끝: shop → choose
+//      · 3라운드 끝 & 빚 상환: phone → shop → choose (다음 기한)
+//      · 3라운드 끝 & 미상환: (초 토막 있으면 생존 → shop) / gameover
+//
+//  이벤트: change, spin, roundEnd, deadlinePassed, candleSaved, gameover,
+//          phoneAnswered, deal, buy, refresh, deposit, peek, roundStart
+// ─────────────────────────────────────────────────────────────
+import {
+  ROWS, COLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt, MAX_CHARMS, SHOP_SLOTS,
+  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION,
+} from './config.js';
+import { CHARMS, CHARM_IDS } from './charms.js';
+import { DEALS, DEAL_MAP, dealText } from './deals.js';
+import { defaultMods, buildWeights, rollGrid, evaluate, anticipation } from './slot.js';
+
+function freshDealMods() {
+  return {
+    symbolBonus: {}, weightBonus: {},
+    spinBonus: 0, shopPriceMult: 1, globalMult: 1,
+    h3Bonus: 0, vShapeBonus: 0, jackpotBonus: 0,
+    refreshBonus: 0, roundCoinBonus: 0, toothBonus: 0,
+  };
+}
+
+function freshState() {
+  return {
+    version: SAVE_VERSION,
+    phase: 'choose',
+    deadline: 0,              // 0부터 (표시할 땐 +1)
+    debt: baseDebt(0),
+    deposited: 0,
+    round: 1,                 // 현재 기한 안에서 1..3
+    wallet: 0,
+    spinsLeft: 0,
+    roundOver: false,
+    charms: [],               // [{ uid, id, bonus? }]
+    nextUid: 1,
+    freeRefresh: 0,           // 열쇠로 얻은 무료 새로고침권
+    shop: null,               // { stock:[{id,price,sold}], refreshCost }
+    eyeUses: 0,
+    voodooUses: 0,
+    peek: null,               // 유리 눈으로 미리 굴려둔 다음 그리드
+    forced: null,             // 디버그용 강제 그리드
+    mods: freshDealMods(),    // 전화 거래로 쌓인 영구 수정치
+    deals: [],                // 받아들인 거래 id 목록
+    phoneOffers: null,        // 전화 받았을 때 제시된 거래 id 3개
+    lastResult: null,
+    gameOverReason: null,
+    stats: { spins: 0, totalWon: 0, biggestWin: 0, jackpots: 0, deadlinesCleared: 0 },
+    log: [],
+  };
+}
+
+export class Game {
+  constructor({ rng = Math.random, storage = null } = {}) {
+    this.rng = rng;
+    this.storage = storage;
+    this.listeners = {};
+    this.state = null;
+  }
+
+  // ── 이벤트 ───────────────────────────────────────────────
+  on(evt, fn) { (this.listeners[evt] ||= []).push(fn); return () => this.off(evt, fn); }
+  off(evt, fn) { const l = this.listeners[evt]; if (l) this.listeners[evt] = l.filter(f => f !== fn); }
+  emit(evt, data) {
+    for (const fn of this.listeners[evt] || []) { try { fn(data); } catch (e) { console.error(e); } }
+  }
+  commit(evt, data) {
+    this.save();
+    if (evt) this.emit(evt, data);
+    this.emit('change', this.state);
+  }
+  log(msg, kind = 'info') {
+    this.state.log.push({ msg, kind });
+    if (this.state.log.length > 60) this.state.log.splice(0, this.state.log.length - 60);
+  }
+
+  // ── 시작 / 저장 ──────────────────────────────────────────
+  newGame() {
+    this.state = freshState();
+    this.log(`기한 1 시작. 빚 ${this.state.debt}코인.`, 'sys');
+    this.commit('newGame');
+  }
+  loadState(saved) {
+    if (!saved || saved.version !== SAVE_VERSION || !saved.phase || saved.phase === 'gameover') return false;
+    const base = freshState();
+    this.state = { ...base, ...saved, mods: { ...base.mods, ...saved.mods }, stats: { ...base.stats, ...saved.stats } };
+    this.emit('change', this.state);
+    return true;
+  }
+  save() {
+    if (!this.storage || !this.state) return;
+    if (this.state.phase === 'gameover') this.storage.clear();
+    else this.storage.save(this.state);
+  }
+
+  // ── 부적 / 수정치 ────────────────────────────────────────
+  count(id) { return this.state.charms.filter(c => c.id === id).length; }
+
+  /** 부적 + 거래를 합친 최종 슬롯 수정치 */
+  computeMods() {
+    const d = this.state.mods;
+    const n = id => this.count(id);
+    const m = defaultMods();
+    m.symbolBonus = { ...d.symbolBonus };
+    m.symbolBonus.cherry = (m.symbolBonus.cherry || 0) + 2 * n('rabbit');
+    m.weightBonus = { ...d.weightBonus };
+    m.weightBonus.gem = (m.weightBonus.gem || 0) + 5 * n('moth');
+    m.hMult[3] += d.h3Bonus;
+    m.hMult[5] += 3 * n('card');
+    m.vMult += n('spoon');
+    m.vShapeMult += d.vShapeBonus;
+    m.jackpotMult = (m.jackpotMult + d.jackpotBonus) * Math.pow(2, n('lottery'));
+    m.globalMult = d.globalMult;
+    m.toothPerSkull = 3 * n('tooth') + d.toothBonus;
+    return m;
+  }
+  weights() { return buildWeights(this.computeMods().weightBonus); }
+
+  addCharm(id) {
+    if (this.state.charms.length >= MAX_CHARMS) return null;
+    const c = { uid: this.state.nextUid++, id };
+    if (id === 'cap') c.bonus = 2;
+    this.state.charms.push(c);
+    return c;
+  }
+  giveRandomCharm() {
+    const id = CHARM_IDS[Math.floor(this.rng() * CHARM_IDS.length)];
+    const c = this.addCharm(id);
+    if (c) this.log(`공짜 부적: ${CHARMS[id].name}`, 'good');
+    return c;
+  }
+  discardCharm(uid) {
+    const i = this.state.charms.findIndex(c => c.uid === uid);
+    if (i < 0) return false;
+    const [c] = this.state.charms.splice(i, 1);
+    this.log(`${CHARMS[c.id].name}을(를) 버렸다.`);
+    this.commit('discard', c);
+    return true;
+  }
+
+  // ── 라운드 ───────────────────────────────────────────────
+  capIncome() { return this.state.charms.filter(c => c.id === 'cap').reduce((a, c) => a + (c.bonus || 0), 0); }
+  baseSpinsFloor() { return Math.min(...ROUND_OPTIONS.map(o => o.spins)) + this.count('pocketwatch') + this.state.mods.spinBonus; }
+
+  roundOptions() {
+    const d = this.state.mods;
+    return ROUND_OPTIONS.map(o => ({
+      id: o.id,
+      spins: Math.max(1, o.spins + this.count('pocketwatch') + d.spinBonus),
+      coins: Math.max(0, (o.coins + d.roundCoinBonus) * Math.pow(2, this.count('wristwatch'))),
+      capCoins: this.capIncome(),
+    }));
+  }
+
+  chooseRound(optionId) {
+    const s = this.state;
+    if (s.phase !== 'choose') return false;
+    const opt = this.roundOptions().find(o => o.id === optionId);
+    if (!opt) return false;
+    s.spinsLeft = opt.spins;
+    s.wallet += opt.coins + opt.capCoins;
+    s.eyeUses = this.count('eye');
+    s.voodooUses = this.count('voodoo');
+    s.peek = null;
+    s.roundOver = false;
+    s.lastResult = null;
+    s.phase = 'spin';
+    this.log(`라운드 ${s.round}: 스핀 ${opt.spins}회, 코인 +${opt.coins + opt.capCoins}`, 'sys');
+    this.commit('roundStart', opt);
+    return true;
+  }
+
+  // ── 스핀 ────────────────────────────────────────────────
+  canSpin() { const s = this.state; return s.phase === 'spin' && s.spinsLeft > 0; }
+
+  /** 유리 눈: 다음 스핀을 미리 굴려두고 1열만 공개 */
+  usePeek() {
+    const s = this.state;
+    if (!this.canSpin() || s.eyeUses <= 0 || s.peek) return null;
+    s.peek = s.forced || rollGrid(this.weights(), this.rng);
+    s.forced = null;
+    s.eyeUses--;
+    const col = s.peek.map(row => row[0]);
+    this.log(`유리 눈이 1열을 본다: ${col.join(', ')}`);
+    this.commit('peek', col);
+    return col;
+  }
+  peekColumn() { return this.state.peek ? this.state.peek.map(row => row[0]) : null; }
+
+  /** 디버그/테스트용: 다음 스핀 결과 고정 */
+  forceNextGrid(grid) { this.state.forced = grid.map(r => r.slice()); this.state.peek = null; }
+
+  spin() {
+    const s = this.state;
+    if (!this.canSpin()) return null;
+    const grid = s.peek || s.forced || rollGrid(this.weights(), this.rng);
+    s.peek = null; s.forced = null;
+    s.spinsLeft--;
+    s.stats.spins++;
+
+    const ev = evaluate(grid, this.computeMods());
+    const walletBefore = s.wallet;
+    let payout = ev.gross;
+    let protectedByVoodoo = false;
+    if (ev.bust) {
+      if (s.voodooUses > 0 && ev.gross > 0) { s.voodooUses--; protectedByVoodoo = true; }
+      else payout = 0;
+    }
+    let lost = 0;
+    if (ev.halfLoss) { lost = Math.floor(s.wallet / 2); s.wallet -= lost; }
+    s.wallet += payout;
+    const keyTicket = ev.keyWin && payout > 0;
+    if (keyTicket) s.freeRefresh++;
+
+    s.stats.totalWon += payout;
+    s.stats.biggestWin = Math.max(s.stats.biggestWin, payout);
+    if (ev.jackpot && payout > 0) s.stats.jackpots++;
+
+    const result = {
+      ...ev, payout, protectedByVoodoo, lost, keyTicket, walletBefore, walletAfter: s.wallet,
+      anticipation: anticipation(grid), spinsLeft: s.spinsLeft,
+    };
+    s.lastResult = result;
+    if (s.spinsLeft === 0) s.roundOver = true;
+
+    if (ev.bust && !protectedByVoodoo) this.log(`해골 ${ev.skulls}개. 당첨금이 사라졌다.`, 'bad');
+    else if (protectedByVoodoo) this.log(`해골 ${ev.skulls}개… 부두 인형이 대신 찔렸다. +${payout}`, 'good');
+    else if (payout > 0) this.log(`+${payout}코인 (${ev.wins.map(w => w.name).join(', ') || '이빨'})`, 'good');
+    if (lost) this.log(`해골 ${ev.skulls}개! 지갑의 절반(${lost})을 잃었다.`, 'bad');
+    if (keyTicket) this.log('열쇠 당첨: 무료 새로고침권 +1', 'good');
+
+    this.commit('spin', result);
+    return result;
+  }
+
+  // ── 라운드 / 기한 종료 ──────────────────────────────────
+  endRound() {
+    const s = this.state;
+    if (s.phase !== 'spin' || s.spinsLeft > 0) return false;
+    s.roundOver = false;
+    this.emit('roundEnd', { round: s.round, deadline: s.deadline });
+    if (s.round < ROUNDS_PER_DEADLINE) {
+      s.round++;
+      this.openShop();
+      this.commit();
+      return true;
+    }
+    // 3라운드 종료 → 기한 판정
+    if (s.deposited >= s.debt) {
+      this.log(`기한 ${s.deadline + 1} 통과. 빚 ${s.debt} 상환 완료.`, 'good');
+      s.stats.deadlinesCleared++;
+      this.advanceDeadline();
+      s.phase = 'phone';
+      s.phoneOffers = null;
+      this.commit('deadlinePassed', { deadline: s.deadline });
+      return true;
+    }
+    const candle = s.charms.find(c => c.id === 'candle');
+    if (candle) {
+      s.charms = s.charms.filter(c => c !== candle);
+      this.log('트랩도어가 열렸다… 초 토막이 타올라 다리를 붙잡았다. 초는 사라졌다.', 'bad');
+      this.advanceDeadline();
+      this.openShop();
+      this.commit('candleSaved', { deadline: s.deadline });
+      return true;
+    }
+    s.phase = 'gameover';
+    s.gameOverReason = `기한 ${s.deadline + 1}: 빚 ${s.debt} 중 ${s.deposited}만 갚았다.`;
+    this.log('바닥이 열렸다.', 'bad');
+    this.recordBest();
+    this.commit('gameover', { reason: s.gameOverReason });
+    return true;
+  }
+
+  advanceDeadline() {
+    const s = this.state;
+    s.deadline++;
+    s.debt = baseDebt(s.deadline);
+    s.deposited = 0;
+    s.round = 1;
+    for (const c of s.charms) if (c.id === 'cap') c.bonus = (c.bonus || 2) + 1;
+  }
+
+  recordBest() {
+    if (!this.storage) return;
+    const s = this.state;
+    const prev = this.storage.loadBest() || { deadline: 0, biggestWin: 0 };
+    this.storage.saveBest({
+      deadline: Math.max(prev.deadline || 0, s.deadline + 1),
+      biggestWin: Math.max(prev.biggestWin || 0, s.stats.biggestWin),
+    });
+  }
+
+  /** 마지막 라운드인데 지갑+입금으로도 빚이 모자란 상태 (심장박동 연출용) */
+  isDanger() {
+    const s = this.state;
+    return s.round === ROUNDS_PER_DEADLINE && (s.phase === 'spin' || s.phase === 'choose') && s.deposited + s.wallet < s.debt;
+  }
+  /** 탁자 LED "기한: x / 3" 의 x — 현재 기한에서 끝난 라운드 수 */
+  roundsDone() {
+    const s = this.state;
+    return s.round - 1 + (s.phase === 'spin' && s.spinsLeft === 0 ? 1 : 0);
+  }
+
+  // ── ATM ────────────────────────────────────────────────
+  depositable() { const s = this.state; return Math.max(0, Math.min(s.wallet, s.debt - s.deposited)); }
+  deposit(amount) {
+    const s = this.state;
+    if (s.phase === 'gameover') return 0;
+    const a = Math.max(0, Math.min(Math.floor(amount), this.depositable()));
+    if (a <= 0) return 0;
+    s.wallet -= a;
+    s.deposited += a;
+    this.log(`ATM 입금 ${a}. (${s.deposited} / ${s.debt})`);
+    this.commit('deposit', a);
+    return a;
+  }
+
+  // ── 상점 ────────────────────────────────────────────────
+  priceOf(id) { return Math.ceil(CHARMS[id].price * this.state.mods.shopPriceMult); }
+  rollStock() {
+    const pool = CHARM_IDS.slice();
+    const stock = [];
+    for (let i = 0; i < SHOP_SLOTS && pool.length; i++) {
+      const id = pool.splice(Math.floor(this.rng() * pool.length), 1)[0];
+      stock.push({ id, price: this.priceOf(id), sold: false });
+    }
+    return stock;
+  }
+  openShop() {
+    const s = this.state;
+    s.shop = { stock: this.rollStock(), refreshCost: REFRESH_BASE };
+    s.phase = 'shop';
+  }
+  refreshPrice() { return this.state.shop ? this.state.shop.refreshCost + this.state.mods.refreshBonus : 0; }
+  refreshShop() {
+    const s = this.state;
+    if (s.phase !== 'shop') return false;
+    if (s.freeRefresh > 0) {
+      s.freeRefresh--;
+      this.log('무료 새로고침권 사용.');
+    } else {
+      const cost = this.refreshPrice();
+      if (s.wallet < cost) return false;
+      s.wallet -= cost;
+      s.shop.refreshCost++;
+      this.log(`선반 새로고침 -${cost}`);
+    }
+    s.shop.stock = this.rollStock();
+    this.commit('refresh');
+    return true;
+  }
+  buy(index) {
+    const s = this.state;
+    if (s.phase !== 'shop') return false;
+    const item = s.shop.stock[index];
+    if (!item || item.sold || s.wallet < item.price || s.charms.length >= MAX_CHARMS) return false;
+    s.wallet -= item.price;
+    item.sold = true;
+    this.addCharm(item.id);
+    this.log(`${CHARMS[item.id].name} 구입 -${item.price}`, 'good');
+    this.commit('buy', item);
+    return true;
+  }
+  leaveShop() {
+    const s = this.state;
+    if (s.phase !== 'shop') return false;
+    s.shop = null;
+    s.phase = 'choose';
+    this.commit();
+    return true;
+  }
+
+  // ── 전화 ────────────────────────────────────────────────
+  answerPhone() {
+    const s = this.state;
+    if (s.phase !== 'phone') return null;
+    if (!s.phoneOffers) {
+      const pool = DEALS.filter(d => !d.can || d.can(this)).map(d => d.id);
+      const offers = [];
+      for (let i = 0; i < PHONE_OFFERS && pool.length; i++) offers.push(pool.splice(Math.floor(this.rng() * pool.length), 1)[0]);
+      s.phoneOffers = offers;
+      this.commit('phoneAnswered', offers);
+    }
+    return s.phoneOffers;
+  }
+  acceptDeal(index) {
+    const s = this.state;
+    if (s.phase !== 'phone' || !s.phoneOffers) return false;
+    const deal = DEAL_MAP[s.phoneOffers[index]];
+    if (!deal) return false;
+    const text = dealText(deal, this);
+    deal.apply(this);
+    s.deals.push(deal.id);
+    s.phoneOffers = null;
+    this.log(`거래 성립: ${text.gain} / 대가: ${text.cost}`, 'sys');
+    this.openShop();
+    this.commit('deal', deal.id);
+    return true;
+  }
+  hangUp() {
+    const s = this.state;
+    if (s.phase !== 'phone') return false;
+    s.phoneOffers = null;
+    this.log('전화를 끊었다.');
+    this.openShop();
+    this.commit('hangUp');
+    return true;
+  }
+}
+
+export { ROWS, COLS };
