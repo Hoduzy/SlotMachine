@@ -28,6 +28,9 @@ export class UI2D {
     game.on('roundStart', () => { $('#win-readout').textContent = ''; $('#win-total').textContent = ''; });
     game.on('candleSaved', () => this.toast('초 토막이 대신 타버렸다. 살아남았다.', 'bad'));
     game.on('gameover', () => this.flash('red', 900));
+    game.on('settleForced', d => this.toast(`삐— 시간 초과. ATM이 ${d.owed}을 빼갔다. 벌금 ${d.fine}.`, 'bad'));
+    // 정산 단계(30초): 2D 화면에서도 시간이 흐르게
+    setInterval(() => { if (game.state && game.state.phase === 'settle') game.tickSettle(0.5); }, 500);
     if (location.hash.includes('debug')) this.buildDebug();
   }
 
@@ -92,7 +95,8 @@ export class UI2D {
     const spinBox = $('#spin-controls'), chooseBox = $('#choose-box'), shopNote = $('#shop-note');
     spinBox.hidden = s.phase !== 'spin';
     chooseBox.hidden = s.phase !== 'choose';
-    shopNote.hidden = s.phase !== 'shop';
+    shopNote.hidden = s.phase !== 'shop' && s.phase !== 'settle';
+    if (s.phase === 'settle' && s.settle) shopNote.innerHTML = `<p class="bad">정산 — 빚을 갚을 수 있다. ATM에 입금해라. 남은 시간 ${Math.ceil(s.settle.timeLeft)}초 · 남은 빚 ${g.owed()}</p>`;
     $('#btn-spin').disabled = this.busy || !g.canSpin();
     const eye = $('#btn-eye');
     eye.hidden = g.count('eye') === 0;
@@ -141,7 +145,7 @@ export class UI2D {
 
   renderShop() {
     const g = this.game, s = g.state;
-    const open = s.phase === 'shop';
+    const open = s.phase === 'shop' || s.phase === 'settle';
     $('#shelf').classList.toggle('closed', !open);
     const list = $('#shop-items');
     list.innerHTML = '';
@@ -164,7 +168,7 @@ export class UI2D {
       });
     }
     const rb = $('#btn-refresh');
-    rb.hidden = !open; $('#btn-leave').hidden = !open;
+    rb.hidden = !open; $('#btn-leave').hidden = s.phase !== 'shop';
     if (open) {
       rb.textContent = s.freeRefresh > 0 ? `새로고침 (무료권 ${s.freeRefresh})` : `새로고침 ${g.refreshPrice()}¢`;
       rb.disabled = s.freeRefresh <= 0 && s.wallet < g.refreshPrice();

@@ -367,3 +367,127 @@ test('다시!: 부두 인형이 막아 준 스핀은 재평가도 이어진다',
   assert.equal(r.protectedByVoodoo, true);
   assert.equal(r.againCount, 9);
 });
+
+// ── 정산 단계 (3라운드 종료 후) ────────────────────────────
+function atRoundEnd(g, { wallet, deposited = 0, debt = 50, charms = [] }) {
+  g.newGame();
+  const s = g.state;
+  charms.forEach(c => g.addCharm(c));
+  s.round = 3; s.phase = 'spin'; s.spinsLeft = 0; s.wallet = wallet; s.deposited = deposited; s.debt = debt;
+  return g.endRound();
+}
+
+test('정산 ①: 입금+지갑이 남은 빚보다 적으면 기다리지 않고 바로 게임오버', () => {
+  const g = new Game({ rng: seeded(31) });
+  const ev = []; ['gameover', 'settleStart'].forEach(n => g.on(n, () => ev.push(n)));
+  atRoundEnd(g, { wallet: 20, deposited: 10, debt: 50 });
+  assert.equal(g.state.phase, 'gameover');
+  assert.deepEqual(ev, ['gameover']);                     // 정산 단계로 들어가지 않음
+  assert.equal(g.state.settle, null);
+  assert.match(g.state.gameOverReason, /갚을 수 없었다/);
+});
+
+test('정산 ①b: 모자라도 초 토막이 있으면 한 번 살아남고 부적은 파괴', () => {
+  const g = new Game({ rng: seeded(32) });
+  atRoundEnd(g, { wallet: 5, deposited: 0, debt: 50, charms: ['candle'] });
+  assert.equal(g.state.phase, 'shop');
+  assert.equal(g.state.deadline, 1);
+  assert.equal(g.count('candle'), 0);
+});
+
+test('정산 ②: 충분하면 정산 단계 — 레버 잠김, 상점 이용, 입금으로 남은 빚 0 → 통과', () => {
+  const g = new Game({ rng: seeded(33) });
+  const ev = []; ['settleStart', 'settlePaid', 'deadlinePassed', 'gameover'].forEach(n => g.on(n, () => ev.push(n)));
+  atRoundEnd(g, { wallet: 70, deposited: 10, debt: 50 });
+  const s = g.state;
+  assert.equal(s.phase, 'settle');
+  assert.equal(s.settle.timeLeft, 30);
+  assert.equal(g.owed(), 40);
+  assert.equal(s.shop.stock.length, 4);                    // 정산 중에도 선반 이용
+  assert.equal(g.spin(), null);                            // 레버/버튼 잠김
+  assert.equal(g.chooseRound('many'), false);
+  assert.equal(g.leaveShop(), false);
+  assert.equal(g.roundsDone(), 3);
+  assert.equal(g.deposit(30), 30);
+  assert.equal(s.phase, 'settle'); assert.equal(g.owed(), 10);
+  assert.equal(g.deposit(999), 10);                        // 남은 빚만큼만 입금
+  assert.equal(s.phase, 'phone');                          // 기한 통과 → 전화
+  assert.equal(s.deadline, 1); assert.equal(s.debt, 120); assert.equal(s.deposited, 0);
+  assert.equal(s.wallet, 70 - 40);
+  assert.equal(s.stats.deadlinesCleared, 1);
+  assert.deepEqual(ev, ['settleStart', 'settlePaid', 'deadlinePassed']);
+  assert.equal(g.tickSettle(5), 0);                        // 정산이 끝났으니 시간은 더 흐르지 않음
+});
+
+test('정산 ③: 30초 안에 입금하지 않으면 ATM 이 남은 빚을 빼가고 벌금 20%', () => {
+  const g = new Game({ rng: seeded(34) });
+  let forced = null; g.on('settleForced', d => { forced = d; });
+  atRoundEnd(g, { wallet: 100, deposited: 10, debt: 50 });
+  assert.ok(g.tickSettle(29.9) > 0);
+  assert.equal(g.state.phase, 'settle');
+  assert.equal(g.tickSettle(0.2), 0);                      // 30초 경과
+  const s = g.state;
+  assert.deepEqual(forced, { owed: 40, fine: 12, wallet: 48 });   // 100-40=60, 벌금 floor(60×0.2)=12
+  assert.equal(s.phase, 'phone');
+  assert.equal(s.deadline, 1); assert.equal(s.deposited, 0);
+  assert.equal(s.wallet, 48);
+  assert.equal(s.stats.deadlinesCleared, 1);
+  // 일부만 입금해 둔 경우: 남은 빚만 빼감
+  const g2 = new Game({ rng: seeded(35) });
+  atRoundEnd(g2, { wallet: 90, deposited: 0, debt: 50 });
+  g2.deposit(20);
+  g2.tickSettle(31);
+  assert.equal(g2.state.wallet, 90 - 20 - 30 - Math.floor((90 - 20 - 30) * 0.2));
+});
+
+test('정산 ④: 정산 중 부적을 사서 지갑이 남은 빚 아래로 줄면 그 즉시 게임오버 (사기 전에 위험 판정)', () => {
+  const g = new Game({ rng: seeded(36) });
+  atRoundEnd(g, { wallet: 60, deposited: 0, debt: 50 });
+  const s = g.state;
+  s.shop.stock[0].price = 10; s.shop.stock[1].price = 11; s.shop.stock[2].price = 8;
+  assert.equal(g.settleRisk(10), false);                   // 60-10=50 ≥ 50 → 안전 (딱 맞음)
+  assert.equal(g.settleRisk(11), true);                    // 49 < 50 → 위험
+  g.deposit(20);                                           // 입금해도 여유(지갑-남은 빚)는 그대로
+  assert.equal(g.settleRisk(10), false); assert.equal(g.settleRisk(11), true);
+  assert.equal(g.buy(2), true);                            // 안전한 구매는 정산이 이어진다
+  assert.equal(s.phase, 'settle'); assert.equal(s.wallet, 60 - 20 - 8);
+  assert.equal(g.settleRisk(4), true);                     // 여유가 줄었다 (남은 여유 = 2)
+  s.shop.stock[0].price = 5;
+  assert.equal(g.buy(0), true);                            // 위험한 구매 → 즉시 게임오버
+  assert.equal(s.phase, 'gameover');
+  assert.match(s.gameOverReason, /부적을 사서/);
+});
+
+test('정산 ④b: 위험한 구매라도 초 토막이 있으면 생존 / 새로고침 비용도 같은 규칙', () => {
+  const g = new Game({ rng: seeded(37) });
+  atRoundEnd(g, { wallet: 55, deposited: 0, debt: 50, charms: ['candle'] });
+  g.state.shop.stock[0].price = 9;
+  assert.equal(g.buy(0), true);
+  assert.equal(g.state.phase, 'shop');                     // 초 토막이 대신 타버림
+  assert.equal(g.count('candle'), 0); assert.equal(g.state.deadline, 1);
+
+  const h = new Game({ rng: seeded(38) });
+  atRoundEnd(h, { wallet: 52, deposited: 0, debt: 50 });
+  assert.equal(h.refreshPrice(), 3);
+  assert.equal(h.settleRisk(3), true);
+  h.state.freeRefresh = 1;
+  assert.equal(h.refreshShop(), true);                     // 무료권은 지갑을 건드리지 않는다
+  assert.equal(h.state.phase, 'settle');
+  assert.equal(h.refreshShop(), true);                     // 유료 → 52-3=49 < 50
+  assert.equal(h.state.phase, 'gameover');
+});
+
+test('정산: 이미 다 입금했으면 정산 없이 바로 통과, 저장/복원에도 남은 시간이 유지', () => {
+  const g = new Game({ rng: seeded(39) });
+  atRoundEnd(g, { wallet: 0, deposited: 50, debt: 50 });
+  assert.equal(g.state.phase, 'phone');
+  const store = {};
+  const fake = { save: s => { store.s = JSON.parse(JSON.stringify(s)); }, load: () => store.s, clear() {}, loadBest: () => null, saveBest() {} };
+  const h = new Game({ rng: seeded(40), storage: fake });
+  atRoundEnd(h, { wallet: 80, deposited: 0, debt: 50 });
+  h.tickSettle(12.4);
+  const h2 = new Game({ storage: fake });
+  assert.ok(h2.loadState(fake.load()));
+  assert.equal(h2.state.phase, 'settle');
+  assert.ok(h2.state.settle.timeLeft <= 30 && h2.state.settle.timeLeft > 17);
+});

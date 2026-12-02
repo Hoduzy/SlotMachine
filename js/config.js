@@ -64,4 +64,9 @@ export const AGAIN_METRONOME = 0.15; // 금 간 메트로놈 1개당 +15%
 export const AGAIN_MULT = 1.5;      // 재평가마다 당첨금 ×1.5 (이전 평가 대비, 누적)
 export const AGAIN_MAX = 9;         // 연쇄 최대 9회
 
+// 정산 단계 (3라운드 종료 후, 입금액+지갑이 남은 빚 이상일 때만)
+export const SETTLE_SECONDS = 30;   // 입금할 수 있는 시간
+export const SETTLE_URGENT = 10;    // 남은 시간이 이 이하면 틱이 빨라지고 형광등이 더 자주 깜빡임
+export const SETTLE_FINE = 0.2;     // 시간 초과 강제 입금 뒤, 지갑에 남은 돈의 20% 를 벌금으로
+
 export const SAVE_VERSION = 1;

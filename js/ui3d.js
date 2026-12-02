@@ -5,7 +5,7 @@
 //  - game.js 상태를 슬롯머신/ATM/선반/전화기/LED 에 반영
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
-import { ROWS, COLS, SYMBOLS, ROUNDS_PER_DEADLINE, SYMBOL_IDS } from './config.js';
+import { ROWS, COLS, SYMBOLS, ROUNDS_PER_DEADLINE, SYMBOL_IDS, SETTLE_URGENT } from './config.js';
 import { CHARMS } from './charms.js';
 import { DEAL_MAP, dealText } from './deals.js';
 import { PS1Pipeline } from './render/ps1.js';
@@ -54,6 +54,7 @@ export class UI3D {
     this.fx = { dolly: 0, dollyT: 0, tint: 0, tintT: 0, stars: 0, rate: 1.2, acc: 0 };   // 연출 단계 효과 (카메라 접근 / 앞판 노랗게 / 별)
     this.stage = { level: -1, ratio: 0, done: false };
     this.starList = [];
+    this.flickRate = 1; this.tickAcc = 0; this.lastSettleSec = null; this._real = performance.now(); this._forced = null; this._refreshArm = 0;   // 정산 단계
     this.zoomed = false; this.zoomK = 0; this.zoomPose = null;     // 지급표 확대 시점
     this.hover = null; this.press = null; this.outlineKey = ''; this.outlineN = 0;
 
@@ -64,7 +65,15 @@ export class UI3D {
     this.resize();
 
     game.on('change', () => this.sync());
-    game.on('deadlinePassed', () => { this.phoneTalk = false; this.say('…뒤쪽 벽에서 전화가 울린다.', 'sys'); });
+    game.on('deadlinePassed', d => {
+      this.phoneTalk = false;
+      if (d && d.via === 'paid') this.say('영수증이 출력된다. 빚을 모두 갚았다 — 뒤쪽 벽에서 전화가 울린다.', 'good');
+      else if (d && d.via === 'forced' && this._forced) this.say(`삐— 시간 초과. ATM이 ${this._forced.owed}¢를 빼갔다. 벌금 ${this._forced.fine}¢. 뒤쪽 벽에서 전화가 울린다.`, 'bad');
+      else this.say('…뒤쪽 벽에서 전화가 울린다.', 'sys');
+    });
+    game.on('settleStart', d => { this.lastSettleSec = null; this.tickAcc = 0; this.say(`정산 단계 — 남은 빚 ${d.owed}¢. ${d.seconds}초 안에 ATM에 입금해라.`, 'sys'); });
+    game.on('settlePaid', () => { audio.play('receipt'); this.shake(0.012, 0.3); });
+    game.on('settleForced', d => { this._forced = d; audio.play('beep'); this.shake(0.04, 0.7); this.redFlash(0.6); });
     game.on('candleSaved', () => this.candleScene());
     game.on('gameover', () => this.gameOverScene());
     game.on('roundStart', o => this.say(`라운드 ${game.state.round}. 스핀 ${o.spins}회. 레버를 당겨라.`));
@@ -249,7 +258,7 @@ export class UI3D {
     }
     this.room.atm.press('atm:' + key);
     const amt = g.deposit(key === 'all' ? Infinity : Number(key));
-    if (amt > 0) this.say(`입금 ${amt}¢. 남은 빚 ${Math.max(0, s.debt - s.deposited)}¢`, 'good');
+    if (amt > 0) { if (s.phase !== 'phone') this.say(`입금 ${amt}¢. 남은 빚 ${Math.max(0, s.debt - s.deposited)}¢`, 'good'); }   // 다 갚아 통과하면 영수증 메시지가 대신 나온다
     else if (s.deposited >= s.debt) this.say('이번 기한 빚은 다 갚았다.');
     else this.say('지갑이 비었다.', 'bad');
   }
@@ -257,8 +266,14 @@ export class UI3D {
   tapShop(what) {
     const g = this.game, s = g.state;
     if (this.busy) return;
-    if (s.phase !== 'shop') { this.say('선반은 라운드 사이에만 열린다.'); return; }
+    if (s.phase !== 'shop' && s.phase !== 'settle') { this.say('선반은 라운드 사이에만 열린다.'); return; }
     if (what === 'refresh') {
+      // 정산 중 새로고침 비용 때문에 빚을 못 갚게 되면 한 번 더 탭해야 실행 (실수 방지)
+      if (s.phase === 'settle' && s.freeRefresh <= 0 && g.settleRisk(g.refreshPrice()) && performance.now() > this._refreshArm) {
+        this._refreshArm = performance.now() + 3000;
+        this.say(`⚠ 새로고침 ${g.refreshPrice()}¢를 쓰면 빚을 갚을 수 없게 된다! 그래도 하려면 3초 안에 다시 탭.`, 'bad');
+        return;
+      }
       if (g.refreshShop()) this.say('선반을 뒤적였다. 새 물건이 나왔다.');
       else this.say(`새로고침 ${g.refreshPrice()}¢ — 돈이 모자란다.`, 'bad');
       return;
@@ -269,12 +284,14 @@ export class UI3D {
     const c = CHARMS[item.id];
     if (item.sold) { this.say('이미 팔렸다.'); return; }
     const full = s.charms.length >= 6;
+    const risk = g.settleRisk(item.price);          // 사면 지갑이 남은 빚 아래로 → 즉시 실패
     this.openPanel(body => {
       body.appendChild(el('h3', null, c.name));
       body.appendChild(el('p', null, c.desc));
       body.appendChild(el('p', 'muted', `가격 ${item.price}¢ · 지갑 ${s.wallet}¢ · 보유 ${s.charms.length}/6` + (g.count(item.id) ? ` · 이미 ${g.count(item.id)}개 (효과 중첩)` : '')));
       const row = el('div', 'row');
-      const buy = el('button', 'btn red', `구매 ${item.price}¢`);
+      if (risk) body.appendChild(el('p', 'bad', `⚠ 이 부적을 사면 지갑 ${s.wallet - item.price}¢ < 남은 빚 ${g.owed()}¢ — 빚을 갚을 수 없게 되어 즉시 게임오버!` + (g.count('candle') ? ' (초 토막이 한 번 막아 준다)' : '')));
+      const buy = el('button', 'btn red', risk ? `구매 ${item.price}¢ (게임오버 위험)` : `구매 ${item.price}¢`);
       buy.disabled = s.wallet < item.price || full;
       buy.onclick = () => { this.closePanel(); g.buy(i); };
       row.append(buy, this.closeBtn());
@@ -338,6 +355,7 @@ export class UI3D {
   async doSpin(source = 'lever') {
     const g = this.game, s = g.state;
     if (this.busy || this.fall || !s) return;
+    if (s.phase === 'settle') { this.say('정산 중이다. 레버는 잠겼다. ATM에 입금해라.', 'bad'); return; }   // 레버·버튼 잠김 (애니메이션도 없음)
     if (source === 'button') this.machine.pressButton(); else this.machine.pullLever();
     if (s.phase === 'shop') { g.leaveShop(); return; }
     if (s.phase === 'choose') { this.say('먼저 슬롯머신 화면에서 라운드 옵션을 탭해 골라라.'); return; }
@@ -524,6 +542,7 @@ export class UI3D {
     if (!this.busy) {
       if (s.phase === 'choose') this.screen.setMode('choose', g.roundOptions());
       else if (s.phase === 'shop') this.screen.setMode('shop', [`ROUND ${s.round - 1 || ROUNDS_PER_DEADLINE} DONE`, 'PULL LEVER']);
+      else if (s.phase === 'settle') this.screen.setMode('shop', ['SETTLE', 'USE ATM']);
       else if (s.phase === 'phone') this.screen.setMode('phone');
       else if (s.phase === 'gameover') this.screen.setMode('dark');
       else this.screen.setMode('reels');
@@ -535,7 +554,8 @@ export class UI3D {
     this.room.atm.setEnabled(s.phase !== 'gameover' && g.depositable() > 0);
     this.room.shelf.render(s, g);
     this.room.paytable.update(g.computeMods());          // 부적/거래로 값이 바뀌면 파란 볼펜으로 고쳐 쓴 지급표
-    this.room.table.setCounter(g.roundsDone(), ROUNDS_PER_DEADLINE);
+    if (s.phase === 'settle' && s.settle) this.room.table.setCountdown(Math.ceil(s.settle.timeLeft));
+    else { this.room.table.setCounter(g.roundsDone(), ROUNDS_PER_DEADLINE); this.lastSettleSec = null; }
     this.room.phone.setRinging(s.phase === 'phone' && !this.phoneTalk);
     if (s.phase !== 'gameover' && !this.fall) this.room.trapdoor.setOpen(0);
     this.danger = g.isDanger();
@@ -558,6 +578,7 @@ export class UI3D {
     if (this.zoomed) { $('#hint').textContent = '[지급표] 다시 탭하거나 좌우로 돌리면 원래 시점으로 · 파란 볼펜 = 부적/거래로 바뀐 값'; return; }
     const remain = Math.max(0, s.debt - s.deposited);
     let t = '';
+    if (s.phase === 'settle' && s.settle) { $('#hint').textContent = `빚을 갚을 수 있다. ATM에 입금해라. · 남은 빚 ${fmtNum(remain)}¢ · 남은 시간 ${Math.ceil(s.settle.timeLeft)}초`; return; }
     if (face === '슬롯머신') {
       t = { choose: '화면의 위/아래 카드 중 하나를 탭해서 라운드를 시작', spin: `레버나 빨간 버튼 = 스핀 (남은 스핀 ${s.spinsLeft})`,
         shop: '라운드 종료 — 레버 = 다음 라운드 · 선반(오른쪽)에서 쇼핑', phone: '전화가 울린다 — 뒤쪽을 봐라' }[s.phase] || '';
@@ -572,11 +593,36 @@ export class UI3D {
     $('#hint').textContent = `[${face}] ${t}`;
   }
 
+  // ── 정산 단계: 30초 카운트다운 / 낮은 틱 / 마지막 10초 가속 + 형광등 ────
+  updateSettle() {
+    const now = performance.now();
+    const real = Math.min(1, (now - this._real) / 1000);          // 실제 시간 (탭이 숨겨진 동안은 최대 1초씩만)
+    this._real = now;
+    const s = this.game.state;
+    if (!s || s.phase !== 'settle' || !s.settle) { this.flickRate = 1; this.tickAcc = 0; return; }
+    const left = this.game.tickSettle(real);
+    if (this.game.state.phase !== 'settle') { this.flickRate = 1; return; }
+    const urgent = left <= SETTLE_URGENT;
+    this.flickRate = urgent ? 5 : 1;                               // 마지막 10초: 형광등이 더 자주 깜빡임
+    const interval = left <= 3 ? 0.33 : urgent ? 0.5 : 1;          // 1초마다 낮은 틱 → 마지막 10초부터 빨라짐
+    this.tickAcc += real;
+    if (this.tickAcc >= interval || this.lastSettleSec === null) {
+      this.tickAcc = 0; audio.play('tick', { urgent });
+      (this.tickLog = this.tickLog || []).push(+left.toFixed(2)); if (this.tickLog.length > 80) this.tickLog.shift();   // 디버그: 틱이 울린 시점의 남은 시간
+    }
+    const sec = Math.ceil(left);
+    if (sec !== this.lastSettleSec) { this.lastSettleSec = sec; this.room.table.setCountdown(sec); this.updateHint(); }
+  }
+
   // ── 상호작용 강조 (노란 외곽선) ──────────────────────────
   /** 현재 조작 가능한 오브젝트들의 액션 이름 */
   operable() {
     const g = this.game, s = g.state, a = new Set();
     if (!s || this.busy || this.fall || this.panelOpen() || $('#screen').classList.contains('open')) return a;
+    if (s.phase === 'settle') {                       // 레버·버튼 잠김(외곽선 없음), ATM 에만 노란 외곽선이 깜빡이며 입금을 유도
+      if (Math.floor(this.clock.elapsedTime * 2.5) % 2 === 0) for (const k of ['1', '5', '10', 'all', 'screen']) a.add('atm:' + k);
+      return a;
+    }
     if (s.phase === 'spin' && g.canSpin()) { a.add('spin:lever'); a.add('spin:button'); }
     else if (s.phase === 'shop' && s.shop) {
       a.add('spin:lever'); a.add('spin:button'); a.add('shop:refresh');
@@ -591,6 +637,7 @@ export class UI3D {
     const acts = this.operable();
     if (this.hover) acts.add(this.hover);
     if (this.press) acts.add(this.press);
+    if (this.game.state && this.game.state.phase === 'settle') for (const a of [...acts]) if (a.startsWith('spin:')) acts.delete(a);   // 잠긴 레버·버튼은 호버해도 외곽선 없음
     const key = [...acts].sort().join('|');
     if (!force && key === this.outlineKey) return;
     this.outlineKey = key;
@@ -673,6 +720,7 @@ export class UI3D {
       this.camera.rotation.z = Math.sin(this.fall.t * 3) * 0.2;
       this.pipeline.uniforms.uFade.value = Math.min(1, this.fall.t / 1.4);
     }
+    this.updateSettle();
     this.updateLight(dt, t);
     if ((this.frameN = (this.frameN || 0) + 1) % 30 === 0) this.updateOutline(true); else this.updateOutline();
     this.updateStars(dt);
@@ -690,7 +738,7 @@ export class UI3D {
     const f = this.flick;
     f.t += dt;
     // 가끔 지직거리는 형광등
-    if (f.t > f.next) { f.burst = 0.25 + Math.random() * 0.6; f.t = 0; f.next = 3 + Math.random() * 7; }
+    if (f.t > f.next) { f.burst = 0.25 + Math.random() * 0.6; f.t = 0; f.next = (3 + Math.random() * 7) / this.flickRate; }
     let k = 1;
     if (f.burst > 0) { f.burst -= dt; k = Math.random() < 0.5 ? 0.15 : 1; }
     let color = 0xd8e4c4;

@@ -48,6 +48,12 @@ const SYNTH = {
   again:   ({ step = 0 }) => { const f = hz(stepToSemitone(step + 2)); tone(f, { dur: 0.1, vol: 0.2 }); tone(f * 1.5, { dur: 0.1, vol: 0.2, delay: 0.09 }); tone(f * 2, { dur: 0.22, vol: 0.22, delay: 0.18 }); },
   stage:   ({ step = 0 }) => { const f = hz(stepToSemitone(step * 2)) ; [1, 1.25, 1.5, 2].forEach((m, i) => tone(f * m, { dur: 0.2, type: 'sawtooth', vol: 0.12, delay: i * 0.07 })); },
   flash:   () => { tone(220, { dur: 0.5, type: 'sawtooth', vol: 0.2, slide: 4 }); tone(880, { dur: 0.3, type: 'square', vol: 0.12 }); },
+  tick:    ({ urgent }) => { tone(urgent ? 260 : 150, { dur: 0.05, type: 'triangle', vol: 0.24 }); tone(urgent ? 130 : 75, { dur: 0.07, type: 'sine', vol: 0.2 }); },          // 낮은 틱
+  receipt: () => {                                   // ATM 영수증: 도트 프린터가 드르륵 + 마지막 땡
+    for (let i = 0; i < 16; i++) tone(1500 + (i % 3) * 330, { dur: 0.022, type: 'square', vol: 0.05, delay: i * 0.04 });
+    tone(1760, { dur: 0.3, type: 'sine', vol: 0.12, delay: 0.7 });
+  },
+  beep:    () => { tone(1000, { dur: 0.9, type: 'square', vol: 0.16 }); },                                              // "삐——"
   whoosh:  () => { tone(500, { dur: 0.35, type: 'sawtooth', vol: 0.05, slide: 0.2 }); },
 };
 

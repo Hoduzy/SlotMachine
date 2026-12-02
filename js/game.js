@@ -4,15 +4,21 @@
 //  phase 흐름:
 //    choose ─(라운드 옵션 선택)→ spin ─(스핀 소진, endRound)→
 //      · 1~2라운드 끝: shop → choose
-//      · 3라운드 끝 & 빚 상환: phone → shop → choose (다음 기한)
-//      · 3라운드 끝 & 미상환: (초 토막 있으면 생존 → shop) / gameover
+//      · 3라운드 끝: "정산" 판정 (enterSettle)
+//          - 이미 다 갚음            → phone → shop → choose (다음 기한)
+//          - 입금+지갑 < 빚          → 바로 실패: (초 토막 있으면 생존 → shop) / gameover
+//          - 입금+지갑 ≥ 빚          → settle (30초, ATM 입금 + 선반 이용, 레버 잠김)
+//              · 입금으로 남은 빚 0   → phone
+//              · 정산 중 구매로 지갑 < 남은 빚 → 즉시 실패 (위와 동일)
+//              · 30초 초과           → ATM 이 강제로 빼감 + 벌금(남은 돈 20%) → phone
 //
 //  이벤트: change, spin, roundEnd, deadlinePassed, candleSaved, gameover,
+//          settleStart, settlePaid, settleForced,
 //          phoneAnswered, deal, buy, refresh, deposit, peek, roundStart
 // ─────────────────────────────────────────────────────────────
 import {
   ROWS, COLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt, MAX_CHARMS, SHOP_SLOTS,
-  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
+  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, SETTLE_SECONDS, SETTLE_FINE, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
 } from './config.js';
 import { CHARMS, CHARM_IDS } from './charms.js';
 import { DEALS, DEAL_MAP, dealText } from './deals.js';
@@ -49,6 +55,7 @@ function freshState() {
     mods: freshDealMods(),    // 전화 거래로 쌓인 영구 수정치
     deals: [],                // 받아들인 거래 id 목록
     phoneOffers: null,        // 전화 받았을 때 제시된 거래 id 3개
+    settle: null,             // 정산 단계 { timeLeft } (phase === 'settle')
     lastResult: null,
     gameOverReason: null,
     stats: { spins: 0, totalWon: 0, biggestWin: 0, jackpots: 0, deadlinesCleared: 0 },
@@ -275,30 +282,101 @@ export class Game {
       this.commit();
       return true;
     }
-    // 3라운드 종료 → 기한 판정
-    if (s.deposited >= s.debt) {
-      this.log(`기한 ${s.deadline + 1} 통과. 빚 ${s.debt} 상환 완료.`, 'good');
-      s.stats.deadlinesCleared++;
-      this.advanceDeadline();
-      s.phase = 'phone';
-      s.phoneOffers = null;
-      this.commit('deadlinePassed', { deadline: s.deadline });
-      return true;
-    }
+    // 3라운드 종료 → 바로 판정하지 않고 "정산 단계"로
+    this.enterSettle();
+    return true;
+  }
+
+  // ── 정산 단계 ────────────────────────────────────────────
+  /** 남은 빚 (입금하지 않은 만큼) */
+  owed() { const s = this.state; return Math.max(0, s.debt - s.deposited); }
+
+  /**
+   * 3라운드 종료 직후 호출. "ATM 에 이미 입금한 돈 + 지갑" 을 빚과 비교한다. (= 지갑 ≥ 남은 빚)
+   *  · 이미 다 갚았음 → 바로 기한 통과
+   *  · 합쳐도 모자람   → 기다리지 않고 바로 실패 (초 토막이 있으면 한 번 생존)
+   *  · 충분함         → 정산 단계: SETTLE_SECONDS 초 안에 ATM 에 입금. 이 동안 선반 상점 이용 가능.
+   */
+  enterSettle() {
+    const s = this.state;
+    const owed = this.owed();
+    if (owed === 0) { this.passDeadline('already'); return; }
+    if (s.deposited + s.wallet < s.debt) { this.failDeadline('short'); return; }
+    s.phase = 'settle';
+    s.settle = { timeLeft: SETTLE_SECONDS, whole: SETTLE_SECONDS };
+    s.shop = { stock: this.rollStock(), refreshCost: REFRESH_BASE };   // 정산 중에도 선반 이용 가능 (phase 는 그대로 settle)
+    s.peek = null;
+    this.log(`정산 단계: 남은 빚 ${owed}. ${SETTLE_SECONDS}초 안에 ATM에 입금해라.`, 'sys');
+    this.commit('settleStart', { owed, wallet: s.wallet, seconds: SETTLE_SECONDS });
+  }
+
+  /** 지갑에서 cost 를 쓰면 빚을 갚을 수 없게 되는가? (정산 중 부적 구매·새로고침 경고용) */
+  settleRisk(cost) {
+    const s = this.state;
+    return s.phase === 'settle' && s.wallet - cost < this.owed();
+  }
+
+  /** 정산 시간 흐름. 시간이 다 되면 ATM 이 강제로 빼간다. 남은 시간(초)을 돌려준다. */
+  tickSettle(dt) {
+    const s = this.state;
+    if (!s || s.phase !== 'settle' || !s.settle) return 0;
+    const before = Math.ceil(s.settle.timeLeft);
+    s.settle.timeLeft = Math.max(0, s.settle.timeLeft - dt);
+    if (s.settle.timeLeft <= 0) { this.forceSettle(); return 0; }
+    if (Math.ceil(s.settle.timeLeft) !== before) this.save();           // 새로고침으로 시간을 되돌리지 못하게 초마다 저장
+    return s.settle.timeLeft;
+  }
+
+  /** 시간 초과: 트랩도어 대신 ATM 이 지갑에서 남은 빚만큼 빼가고, 벌금으로 남은 돈의 20% 를 더 가져간다. */
+  forceSettle() {
+    const s = this.state;
+    if (s.phase !== 'settle') return false;
+    const owed = this.owed();
+    s.wallet -= owed; s.deposited += owed;
+    const fine = Math.floor(s.wallet * SETTLE_FINE);
+    s.wallet -= fine;
+    this.log(`시간 초과! ATM이 지갑에서 ${owed}을 빼갔다. 벌금 ${fine}.`, 'bad');
+    this.emit('settleForced', { owed, fine, wallet: s.wallet });
+    this.passDeadline('forced');
+    return true;
+  }
+
+  /** 기한 통과 → 전화 */
+  passDeadline(via) {
+    const s = this.state;
+    if (via === 'already') this.log(`기한 ${s.deadline + 1} 통과. 빚 ${s.debt} 상환 완료.`, 'good');
+    else if (via === 'paid') this.log(`기한 ${s.deadline + 1} 통과. 정산 중 빚을 모두 입금했다.`, 'good');
+    else this.log(`기한 ${s.deadline + 1} 강제 정산 완료.`, 'sys');
+    s.stats.deadlinesCleared++;
+    this.advanceDeadline();
+    s.settle = null; s.shop = null;
+    s.phase = 'phone';
+    s.phoneOffers = null;
+    this.commit('deadlinePassed', { deadline: s.deadline, via });
+  }
+
+  /** 갚을 방법이 없다 → 초 토막이 있으면 한 번 생존(부적 파괴), 없으면 트랩도어 게임오버. reason: short | shop */
+  failDeadline(reason = 'short') {
+    const s = this.state;
+    const wasSettle = s.phase === 'settle';
     const candle = s.charms.find(c => c.id === 'candle');
     if (candle) {
       s.charms = s.charms.filter(c => c !== candle);
       this.log('트랩도어가 열렸다… 초 토막이 타올라 다리를 붙잡았다. 초는 사라졌다.', 'bad');
       this.advanceDeadline();
+      s.settle = null;
       this.openShop();
       this.commit('candleSaved', { deadline: s.deadline });
       return true;
     }
+    s.settle = null; s.shop = null;
     s.phase = 'gameover';
-    s.gameOverReason = `기한 ${s.deadline + 1}: 빚 ${s.debt} 중 ${s.deposited}만 갚았다.`;
-    this.log('바닥이 열렸다.', 'bad');
+    const why = { short: `입금 ${s.deposited} + 지갑 ${s.wallet} 으로는 남은 빚 ${Math.max(0, s.debt - s.deposited)} 을 갚을 수 없었다.`,
+      shop: '정산 중에 부적을 사서 빚을 갚을 수 없게 됐다.', refresh: '정산 중에 선반을 뒤적이다 빚을 갚을 수 없게 됐다.' }[reason];
+    s.gameOverReason = `기한 ${s.deadline + 1}: 빚 ${s.debt} 중 ${s.deposited}만 갚았다. ${why || ''}`.trim();
+    this.log(wasSettle ? '정산 중 갚을 돈이 모자라졌다. 바닥이 열렸다.' : '바닥이 열렸다.', 'bad');
     this.recordBest();
-    this.commit('gameover', { reason: s.gameOverReason });
+    this.commit('gameover', { reason: s.gameOverReason, why: reason });
     return true;
   }
 
@@ -329,6 +407,7 @@ export class Game {
   /** 탁자 LED "기한: x / 3" 의 x — 현재 기한에서 끝난 라운드 수 */
   roundsDone() {
     const s = this.state;
+    if (s.phase === 'settle') return ROUNDS_PER_DEADLINE;
     return s.round - 1 + (s.phase === 'spin' && s.spinsLeft === 0 ? 1 : 0);
   }
 
@@ -342,6 +421,11 @@ export class Game {
     s.wallet -= a;
     s.deposited += a;
     this.log(`ATM 입금 ${a}. (${s.deposited} / ${s.debt})`);
+    if (s.phase === 'settle' && s.deposited >= s.debt) {      // 남은 빚 0 → 카운트다운 정지, 영수증, 기한 통과 → 전화
+      this.emit('settlePaid', { amount: a });
+      this.passDeadline('paid');
+      return a;
+    }
     this.commit('deposit', a);
     return a;
   }
@@ -365,7 +449,7 @@ export class Game {
   refreshPrice() { return this.state.shop ? this.state.shop.refreshCost + this.state.mods.refreshBonus : 0; }
   refreshShop() {
     const s = this.state;
-    if (s.phase !== 'shop') return false;
+    if (s.phase !== 'shop' && s.phase !== 'settle') return false;
     if (s.freeRefresh > 0) {
       s.freeRefresh--;
       this.log('무료 새로고침권 사용.');
@@ -378,11 +462,12 @@ export class Game {
     }
     s.shop.stock = this.rollStock();
     this.commit('refresh');
+    if (s.phase === 'settle' && s.deposited + s.wallet < s.debt) this.failDeadline('refresh');   // 지갑이 빚 아래로 → 즉시 실패
     return true;
   }
   buy(index) {
     const s = this.state;
-    if (s.phase !== 'shop') return false;
+    if (s.phase !== 'shop' && s.phase !== 'settle') return false;
     const item = s.shop.stock[index];
     if (!item || item.sold || s.wallet < item.price || s.charms.length >= MAX_CHARMS) return false;
     s.wallet -= item.price;
@@ -390,6 +475,8 @@ export class Game {
     this.addCharm(item.id);
     this.log(`${CHARMS[item.id].name} 구입 -${item.price}`, 'good');
     this.commit('buy', item);
+    // 정산 중 구매로 지갑이 빚 아래로 줄면 그 즉시 "돈이 모자라는 경우"와 같이 처리
+    if (s.phase === 'settle' && s.deposited + s.wallet < s.debt) this.failDeadline('shop');
     return true;
   }
   leaveShop() {

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
 import { getCharmIcon, ICON_SIZE } from '../icons.js';
-import { mat, FLAG_CAP } from './ps1.js';
+import { mat, screenMat, FLAG_CAP } from './ps1.js';
 import { makeDisplay } from './display.js';
 import { drawText, frameRect, textWidth } from './pixfont.js';
 import { getTexture, canvasTexture } from './textures.js';
@@ -180,6 +180,11 @@ function buildShelf(scene) {
   };
 
   // 진열 부적 4개: 아이콘(일반 조명 받는 평면) + 가격표
+  // 정산 중 "사면 빚을 갚을 수 없게 되는" 부적 위에 띄우는 빨간 경고 표지 (후처리 제외로 쨍하게)
+  const [wc, wx] = textCanvas(24, 24);
+  for (let y = 2; y < 22; y++) { const hw = 1 + Math.floor((y - 2) * 0.55); wx.fillStyle = '#ff2a1a'; wx.fillRect(12 - hw, y, hw * 2, 1); }
+  drawText(wx, '!', 12, 9, 2, '#1a0604', 'center');
+  const warnTex = canvasTexture(wc);
   const items = [];
   for (let i = 0; i < 4; i++) {
     const ix = -0.45 + i * 0.3;
@@ -190,7 +195,9 @@ function buildShelf(scene) {
     const stand = mesh(B(0.2, 0.01, 0.16), mat({ color: 0x2a2620 }), ix, 1.14, 0.02, g);
     icon.userData.action = tag.mesh.userData.action = stand.userData.action = 'shop:' + i;
     targets.push(icon, tag.mesh);
-    items.push({ icon, tex, c, tag, baseY: 1.25 });
+    const warn = mesh(new THREE.PlaneGeometry(0.11, 0.11), screenMat(warnTex, { cut: true }), ix, 1.48, 0.05, g);
+    warn.visible = false;
+    items.push({ icon, tex, c, tag, warn, baseY: 1.25 });
   }
 
   // 포스트잇 (기둥에 붙은 낙서)
@@ -226,7 +233,8 @@ function buildShelf(scene) {
   return {
     group: g, targets, items,
     render(state, game) {
-      const open = state.phase === 'shop' && state.shop;
+      const settle = state.phase === 'settle';
+      const open = (state.phase === 'shop' || settle) && state.shop;     // 정산 중에도 선반 이용 가능
       closed.mesh.visible = !open;
       items.forEach((it, i) => {
         const s = open ? state.shop.stock[i] : null;
@@ -236,22 +244,24 @@ function buildShelf(scene) {
         it.tex.needsUpdate = true;
         it.icon.visible = !!(s && !s.sold);
         it.tag.mesh.visible = !!s;
+        const risky = !!(s && !s.sold && settle && game.settleRisk(s.price));   // 사면 빚을 못 갚게 됨 → 빨간 경고
+        it.warn.visible = risky;
         if (s) {
           const t2 = it.tag;
           t2.ctx.fillStyle = '#241a10'; t2.ctx.fillRect(0, 0, 48, 20);
           frameRect(t2.ctx, 0, 0, 48, 20, 1, '#4a3820');
           const afford = state.wallet >= s.price;
-          drawText(t2.ctx, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#cc2a1d' : afford ? '#c8b890' : '#8a4a3a', 'center');
+          drawText(t2.ctx, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#cc2a1d' : risky ? '#ff4a3a' : afford ? '#c8b890' : '#8a4a3a', 'center');
           t2.tex.needsUpdate = true;
         }
       });
-      if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', `${game.refreshPrice()}¢`]);
+      if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', `${game.refreshPrice()}¢`], settle && state.freeRefresh <= 0 && game.settleRisk(game.refreshPrice()) ? '#b03020' : '#9a8a3c');
       else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', '--'], '#7a6c30');
-      writeNote(hintNote, open ? ['PULL', 'LEVER'] : ['PAY', 'UP'], '#8a7a34');
+      writeNote(hintNote, settle ? ['USE', 'ATM'] : open ? ['PULL', 'LEVER'] : ['PAY', 'UP'], '#8a7a34');
     },
     update(dt) {
       t += dt;
-      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.004; });
+      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.004; it.warn.position.y = 1.48 + Math.sin(t * 6) * 0.004; });
     },
   };
 }
@@ -341,6 +351,13 @@ function buildTable(scene) {
   ledBox.add(d.group);
   return {
     group: g, targets,
+    /** 정산 단계: "TIME 29" 30초 카운트다운 */
+    setCountdown(sec) {
+      d.clear(LED_BG);
+      drawText(d.fg.ctx, 'TIME', 3, 4, 2, LABEL);
+      drawSegTextLayers(d.bg.ctx, d.fg.ctx, String(Math.max(0, Math.min(99, sec))).padStart(2, '0'), 52, 2, 10, 18, 3, 3);
+      d.flush();
+    },
     setCounter(done, total) {
       d.clear(LED_BG);
       drawText(d.fg.ctx, 'DUE', 3, 4, 2, LABEL);
