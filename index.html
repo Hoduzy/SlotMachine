@@ -25,20 +25,20 @@
   button { font: inherit; touch-action: manipulation; }
 
   /* HUD */
-  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; right: 56px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; pointer-events: none; font-size: 12px; }
-  #hud-info { color: var(--led); background: #000a; padding: 3px 8px; text-shadow: 0 0 4px #ff6a00; }
-  #hint { color: #b9b9a0; background: #000a; padding: 3px 8px; font-size: 13px; }
-  #hud-top .spacer { flex: 1; }
+  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; pointer-events: none; font-size: 11px; }
+  #hud-info { color: #d9822b; background: #000a; padding: 2px 7px; letter-spacing: .3px; }
   #btn-help { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 12px; }
   #btn-help { pointer-events: auto; }
   .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 52px; height: 84px; background: #0008; border: 1px solid #2a2f25; color: #8d937b; font-size: 22px; cursor: pointer; }
   #nav-left { left: max(6px, env(safe-area-inset-left)); }
   #nav-right { right: max(6px, env(safe-area-inset-right)); }
+  #nav-down { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); transform: none; width: 84px; height: 48px; }
   .nav:active { background: #3a2010aa; color: var(--led); }
 
   #sub { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: min(92vw, 720px);
-    text-align: center; padding: 6px 12px; background: #000c; color: #d6d2b8; opacity: 0; transition: opacity .25s; pointer-events: none; font-size: 15px; letter-spacing: .5px; }
-  #sub.show { opacity: 1; }
+    text-align: center; padding: 6px 12px; background: #000c; color: #d6d2b8; opacity: 0; transition: opacity 1.2s ease; pointer-events: none; font-size: 15px; letter-spacing: .5px; }
+  #sub.show { opacity: 1; transition: opacity .1s; }
+  body.card-open #sub { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 188px); }
   #sub.bad { color: var(--bad); } #sub.good { color: #c4c89a; } #sub.sys { color: #c8a868; }
   #sub.win0 { color: #e0d0a0; } #sub.win1 { color: #e8c080; } #sub.win2 { color: #f0aa60; } #sub.win3, #sub.win4, #sub.win5 { color: var(--led); font-weight: bold; }
 
@@ -69,20 +69,18 @@
   .log-good { color: var(--good); } .log-bad { color: var(--bad); } .log-sys { color: #c8a868; }
   /* 연출 오버레이: 분홍 글씨 + 빨강 외곽선 */
   #stars { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; image-rendering: pixelated; z-index: 4; }
-  .pinktext { position: fixed; left: 50%; transform: translate(-50%, -50%); color: #ff3fa0; font-weight: 900; white-space: nowrap; text-align: center;
-    pointer-events: none; opacity: 0; z-index: 6; letter-spacing: 2px; -webkit-text-stroke: .11em #b8101e; paint-order: stroke fill;
-    text-shadow: 0 .05em 0 #5a0a14, 0 0 .35em rgba(255,63,160,.55); }
+  /* 글씨 모양을 따라가는 외곽선(0 blur 그림자 8방향)과 좁은 글로우만. 배경 사각형 발광·stroke/paint-order 는 쓰지 않는다 */
+  .pinktext { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); color: #ff3fa0; font-weight: 900; white-space: nowrap; text-align: center;
+    pointer-events: none; opacity: 0; z-index: 6; letter-spacing: 1px; background: none; font-size: 56px;
+    text-shadow: -.05em 0 0 #b8101e, .05em 0 0 #b8101e, 0 -.05em 0 #b8101e, 0 .05em 0 #b8101e, -.04em -.04em 0 #b8101e, .04em -.04em 0 #b8101e, -.04em .04em 0 #b8101e, .04em .04em 0 #b8101e, 0 0 .1em rgba(255,63,160,.55); }
   .pinktext.show { opacity: 1; animation: pop .38s cubic-bezier(.2,1.7,.4,1); }
-  #stagetext { top: 24%; font-size: clamp(40px, 10vw, 104px); }
-  #againtext { top: 66%; font-size: clamp(56px, 14vw, 150px); }
   #againtext.show { animation: pop .3s cubic-bezier(.2,1.7,.4,1), shake .75s linear; }
   @keyframes pop { from { transform: translate(-50%, -50%) scale(.35); } to { transform: translate(-50%, -50%) scale(1); } }
   @keyframes shake { 20% { margin-left: -8px; } 40% { margin-left: 8px; } 60% { margin-left: -5px; } 80% { margin-left: 5px; } }
   #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }
   /* 타이틀·오프닝 */
-  body.cine #hud-info, body.cine #btn-help, body.cine .nav, body.cine #sub { display: none; }
+  body.cine #hud-info, body.cine #btn-help, body.cine .nav { display: none; }
   body.cine.cine-look .nav { display: block; }
-  #hint:empty { display: none; }
   .nav.blink { animation: navblink .5s steps(2) infinite; }
   @keyframes navblink { 50% { background: #5a3008cc; color: #ffd23a; border-color: #ffd23a; } }
   .lid { position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 7; pointer-events: none; }
@@ -104,6 +102,30 @@
   #screen.gameover .card { max-width: 920px; }
   .go-title { white-space: nowrap; color: #cc2a1d; font-size: clamp(36px, 9vw, 92px); letter-spacing: 6px; margin: 0 0 6px; text-shadow: 0 0 18px #cc2a1d66; }
   .go-deadline { color: #d9822b; font-size: clamp(18px, 3vw, 26px); margin: 4px 0 16px; letter-spacing: 3px; }
+  /* 부적 설명 카드: 화면 아래쪽의 낡은 종이 쪽지 */
+  #card { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%) rotate(-.6deg); width: min(92vw, 460px); z-index: 11; display: none;
+    color: #231a0e; padding: 14px 18px 12px; background:
+      radial-gradient(ellipse at 15% 20%, #0000 55%, #8a6a2a22 100%), radial-gradient(ellipse at 90% 80%, #0000 50%, #6a4a1a2a 100%), linear-gradient(#cdbd8e, #b8a672);
+    box-shadow: 0 6px 18px #000a, inset 0 0 22px #6a4a1a66; border: 1px solid #5a4624;
+    clip-path: polygon(0 3%, 4% 0, 12% 2%, 30% 0, 55% 2%, 78% 0, 96% 2%, 100% 5%, 99% 40%, 100% 70%, 98% 97%, 80% 100%, 55% 98%, 30% 100%, 8% 98%, 0 95%, 1% 60%); }
+  #card.open { display: block; }
+  #card::before { content: ''; position: absolute; left: 50%; top: -6px; width: 70px; height: 18px; transform: translateX(-50%) rotate(2deg); background: #d8cba088; }
+  #card-name { font-size: 19px; font-weight: bold; letter-spacing: 1px; }
+  #card-desc { margin-top: 6px; font-size: 14px; line-height: 1.45; min-height: 2.9em; }
+  #card-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+  #card-price { font-size: 26px; font-weight: bold; letter-spacing: 2px; color: #231a0e; }
+  #card-price.own { font-size: 15px; color: #4a3a1c; }
+  #card-price.poor { color: #a01810; }
+  #card-price.flash { animation: pricefl .2s steps(2) 6; }
+  @keyframes pricefl { 50% { color: #ff3a28; opacity: .25; } }
+  #card-note { margin-top: 4px; font-size: 12px; color: #4a3a1c; min-height: 1.2em; }
+  #card-note.bad { color: #a01810; font-weight: bold; }
+  #card-actions { display: flex; gap: 8px; align-items: center; }
+  .cbtn { font: inherit; font-weight: bold; padding: 8px 16px; min-height: 44px; min-width: 52px; cursor: pointer; color: #231a0e; background: #00000014; border: 2px solid #231a0e; letter-spacing: 1px; touch-action: manipulation; }
+  .cbtn:active:not(:disabled) { background: #00000030; }
+  .cbtn:disabled { opacity: .4; }
+  .cbtn.buy { background: #8a1e14; color: #f4e8d0; border-color: #4a0e08; padding: 8px 22px; font-size: 17px; letter-spacing: 3px; }
+  .cbtn.close { min-width: 44px; padding: 8px 12px; }
   #fallback { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 20px; }
 </style>
 </head>
@@ -112,16 +134,16 @@
 
 <div id="hud-top">
   <span id="hud-info"></span>
-  <span id="hint"></span>
-  <span class="spacer"></span>
   <button class="btn small" id="btn-help">?</button>
 </div>
 <button class="nav" id="nav-left" aria-label="왼쪽 보기">◀</button>
 <button class="nav" id="nav-right" aria-label="오른쪽 보기">▶</button>
+<button class="nav" id="nav-down" aria-label="아래(탁자, 전화기) 보기">▼</button>
 <canvas id="stars"></canvas>
 <div id="stagetext" class="pinktext"></div>
 <div id="againtext" class="pinktext">다시!</div>
 <div id="yflash"></div>
+<div id="card"><div id="card-name"></div><div id="card-desc"></div><div id="card-row"><div id="card-price"></div><div id="card-actions"></div></div><div id="card-note"></div></div>
 <div id="sub" class="sub"></div>
 <div id="lid-top" class="lid"></div>
 <div id="lid-bot" class="lid"></div>

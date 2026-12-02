@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import * as audio from './audio.js';
 import { SYMBOL_IDS, ROWS, COLS } from './config.js';
 import { SHAFT_X } from './render/room.js';
+import { VIEWS } from './views.js';
 
 const ABORT = Symbol('abort');
 const $ = s => document.querySelector(s);
@@ -58,7 +59,8 @@ export class Director {
     const h = ((1 - k) * 50).toFixed(2) + '%';
     $('#lid-top').style.height = h; $('#lid-bot').style.height = h;
   }
-  hint(text) { if (this.ui.cine) this.ui.cine.hint = text; this.ui.updateHint(); }
+  /** 안내는 화면 아래 가운데 한 곳 — 연출 중 필요한 안내는 sticky 로 띄운다 */
+  hint(text) { if (text) this.ui.say(text, 'guide', true); else this.ui.clearSay(); }
   showSkip(on) { $('#skip').classList.toggle('show', on); }
 
   wait(ms) {
@@ -97,7 +99,7 @@ export class Director {
       onTap: a => this.titleTap(a),
     };
     document.body.classList.add('cine');
-    ui.yaw = ui.targetYaw = 0; ui.pitch = ui.targetPitch = 0; ui.lockPitch = false;
+    ui.lockPitch = false; ui.setView('front', true);
     this.setFade(0); this.setBlur(0); this.setLids(1);
     this.power(false);
     this.room.hatch.setOpen(0);
@@ -235,23 +237,23 @@ export class Director {
       await this.wait(450 * sp);
       room.table.setPower(true); audio.play('boot', { step: 1 });
       await this.wait(350 * sp);
-      // 왼쪽 벽 ATM 쪽으로 고개를 돌리면 화면이 켜지고 첫 빚 "50" 이 깜빡인다
-      await this.tween(800 * sp, k => { ui.cine.yaw = (Math.PI / 2) * ease(k); });
+      // 왼쪽(약 38°) ATM 쪽으로 고개를 돌리면 화면이 켜지고 첫 빚 "50" 이 깜빡인다
+      await this.tween(800 * sp, k => { ui.cine.yaw = VIEWS.left.yaw * ease(k); });
       room.atm.setPower(true); audio.play('boot', { step: 2 });
       room.atm.blink(2.6);
       room.paytable.meshes[1].visible = true; room.phone.bulbLight.intensity = 1.1;
       await this.wait(1800 * sp);
-      await this.tween(800 * sp, k => { ui.cine.yaw = (Math.PI / 2) * (1 - ease(k)); });
+      await this.tween(800 * sp, k => { ui.cine.yaw = VIEWS.left.yaw * (1 - ease(k)); });
 
       // 7. 천장을 올려다본다: 방금 떨어진 해치가 덜컥 닫힌다. 다시 정면
-      await this.tween(1000 * sp, k => { ui.cine.pitch = 1.3 * ease(k); });
+      await this.tween(1000 * sp, k => { ui.cine.pitch = 1.35 * ease(k); });
       await this.wait(350 * sp);
       await this.tween(220, k => room.hatch.setOpen(1 - k * k));
       audio.play('clank'); ui.shake(0.05, 0.45);
       await this.wait(700 * sp);
-      await this.tween(900 * sp, k => { ui.cine.pitch = 1.3 * (1 - ease(k)); });
+      await this.tween(900 * sp, k => { ui.cine.pitch = 1.35 * (1 - ease(k)); });
 
-      // 8. 뒤쪽 전화기가 울린다 — 둘러보기 허용, 전화기 방향 화살표 깜빡임, 전화기에 노란 외곽선
+      // 8. 탁자 위 전화기가 울린다 — 둘러보기 허용, ▼ 버튼 깜빡임, 전화기에 노란 외곽선
       ui.cine.pitch = null; ui.cine.yaw = null;
       ui.cine.allowLook = true;
       ui.cine.ops = new Set(['phone']);
@@ -260,16 +262,16 @@ export class Director {
       this.ringTimer = setInterval(() => audio.play('ring'), 2200);
       this.hint('전화를 받아라.');
       document.body.classList.add('cine-look');
-      const navT = setInterval(() => $('#nav-left').classList.toggle('blink', ui.facing() !== '전화기'), 200);
-      try { await this.waitTap(a => a === 'phone'); } finally { clearInterval(navT); $('#nav-left').classList.remove('blink'); }
+      const navT = setInterval(() => $('#nav-down').classList.toggle('blink', ui.view !== 'down'), 200);
+      const reHint = setInterval(() => this.hint('전화를 받아라.'), 7000);      // 안내는 3초 뒤 흐려지므로 가끔 다시 띄운다
+      try { await this.waitTap(a => a === 'phone'); } finally { clearInterval(navT); clearInterval(reHint); $('#nav-down').classList.remove('blink'); }
       clearInterval(this.ringTimer); this.ringTimer = null;
 
       // 9. 통화: 변조된 웅웅거림 + 한 글자씩 타이핑(글자마다 삐). 탭하면 다음 대사
       room.phone.setRinging(false);
       ui.cine.ops = new Set(); ui.cine.allowLook = false;
       document.body.classList.remove('cine-look');
-      ui.cine.yaw = Math.round((ui.yaw - Math.PI) / (Math.PI * 2)) * Math.PI * 2 + Math.PI;   // 전화기 쪽 고정
-      ui.cine.pitch = 0;
+      ui.cine.yaw = VIEWS.down.yaw; ui.cine.pitch = VIEWS.down.pitch; ui.view = 'down';   // 탁자 쪽 고정
       this.hint('');
       audio.play('pickup');
       await this.wait(500);
@@ -291,7 +293,7 @@ export class Director {
 
       // 10. 정면 슬롯머신으로 복귀, 게임 시작
       ui.cine.yaw = null; ui.cine.pitch = null;
-      ui.targetYaw = Math.round(ui.yaw / (Math.PI * 2)) * Math.PI * 2;
+      ui.setView('front');
       await this.wait(700);
       this.storage.markIntroSeen();                      // 끝까지 봤다 → 다음부터 짧은 오프닝
       this.endCine();
@@ -324,13 +326,13 @@ export class Director {
     this.showSkip(false);
     document.body.classList.remove('cine', 'cine-look');
     $('#dialog').classList.remove('show');
-    $('#nav-left').classList.remove('blink');
+    $('#nav-down').classList.remove('blink');
     if (this.ringTimer) { clearInterval(this.ringTimer); this.ringTimer = null; }
     this.setFade(0); this.setBlur(0); this.setLids(1);
     this.power(true);
     this.room.shaft.group.visible = false;
     ui.machine.setScreenGain(1); ui.machine.setContinue(false);
-    ui.lockPitch = false; ui.pitch = ui.targetPitch = 0;
+    ui.lockPitch = false; ui.setView('front', true);
     ui.sync();
     ui.updateOutline(true);
   }
@@ -345,7 +347,6 @@ export class Director {
     const ui = this.ui;
     this.room.hatch.setOpen(0);
     this.room.phone.setRinging(false);
-    ui.yaw = ui.targetYaw = Math.round(ui.yaw / (Math.PI * 2)) * Math.PI * 2;
     this.endCine();
     ui.startHint('라운드 1. 슬롯머신 화면에서 하나를 골라라.');
   }
