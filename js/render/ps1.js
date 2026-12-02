@@ -3,11 +3,13 @@
 //   1) 장면을 저해상도(짧은 변 360px → 가로 480x360 정도) 렌더 타깃에 그림 (정점 스내핑)
 //   2) 전체 화면 쿼드: nearest 확대 + 16색 팔레트 + 4x4 Bayer 디더링 + 노이즈 + 비네팅
 //
-//  글자 화면(screen 머티리얼)은 렌더 타깃 알파 채널에 0 을 써서 표시한다.
-//  (일반 머티리얼은 알파 1) → 후처리에서 알파 0 픽셀은 팔레트 변환·디더링을 건너뛰고,
-//  노이즈/비네팅은 약하게만, 대신 주변으로 같은 색의 약한 글로우를 번지게 한다.
+//  렌더 타깃의 알파 채널을 3단계 마커로 쓴다.
+//    1.0  일반 픽셀      → 팔레트 변환 + 디더링
+//    0.5  "화면 요소"    → 일반과 같이 팔레트·디더링을 거치되, 최대 밝기를 LED 글자의 60% 로 제한
+//    0.0  "글자 획"      → LED/ATM 숫자, 버튼 라벨의 글자 획 픽셀만. 팔레트·디더링 제외 + 약한 글로우
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
+import { LED_ON } from './led.js';
 
 // 칙칙한 녹회색 / 어두운 갈색 / 탁한 적갈색 + 강조색(LED 주황, 레버·버튼 빨강)
 export const PALETTE = [
@@ -18,11 +20,15 @@ export const PALETTE = [
 ];
 export const LOW_SHORT_SIDE = 360;   // 가로 화면: 높이 360, 세로 화면: 폭 360
 export const LOW_MAX = 720;
+export const FLAG_CAP = 0.5;        // 화면 요소 마커 (밝기 제한)
+export const CAP_RATIO = 0.6;       // 화면 요소 최대 밝기 = LED 글자 밝기의 60%
+export const ROOM_CAP_RATIO = 0.9;  // 그 외 모든 픽셀 최대 밝기 = LED 글자 밝기의 90%
+export const EXPOSURE = 0.85;       // 전체 노출 (일반 픽셀)
 
 const snap = { value: new THREE.Vector2(240, 180) };
 
 /** 기존 머티리얼에 정점 스내핑(폴리곤 떨림) 주입 */
-export function ps1ify(material) {
+export function ps1ify(material, flag = 1) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uSnap = snap;
     shader.vertexShader = 'uniform vec2 uSnap;\n' + shader.vertexShader.replace(
@@ -35,8 +41,11 @@ export function ps1ify(material) {
         sp.xyz *= sp.w;
         gl_Position = sp;
       }`);
+    // 알파 마커 기록 (flag != 1 이면 불투명 픽셀의 알파를 마커 값으로 덮어씀)
+    if (flag !== 1) shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${flag.toFixed(2)};`);
   };
-  material.customProgramCacheKey = () => 'ps1-' + material.type;
+  material.customProgramCacheKey = () => 'ps1-' + material.type + '-' + flag;
   return material;
 }
 
@@ -53,12 +62,12 @@ export function mat(o = {}) {
   const m = o.basic ? new THREE.MeshBasicMaterial(opts)
     : new THREE.MeshLambertMaterial({ ...opts, emissive: o.emissive ?? 0x000000, emissiveMap: o.emissiveMap || null });
   if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
-  return ps1ify(m);
+  return ps1ify(m, o.flag ?? 1);
 }
 
-// ── screen 머티리얼 ──────────────────────────────────────────
-// 조명 영향 없음(Basic 과 동일하게 텍스처 색 그대로), 정점 스내핑은 동일하게 적용,
-// 알파 채널에 0 을 기록해서 후처리가 "글자 화면" 픽셀임을 알 수 있게 한다.
+// ── 글자 획 머티리얼 (screenMat) ─────────────────────────────
+// 조명 영향 없음(텍스처 색 그대로), 정점 스내핑은 동일하게 적용, 알파 0 을 기록.
+// 투명 픽셀은 버리므로 "글자 획 픽셀"만 남는다. (배경은 별도 레이어로 일반 파이프라인)
 const SCREEN_VERT = /* glsl */`
 uniform vec2 uSnap;
 varying vec2 vUv;
@@ -114,6 +123,10 @@ uniform vec3 uTint;
 uniform float uTintAmt;
 uniform float uFade;
 uniform float uNoise;
+uniform float uPalLuma[16];
+uniform float uCap;
+uniform float uRoomCap;
+uniform float uExposure;
 varying vec2 vUv;
 
 float bayer(vec2 p) {
@@ -128,7 +141,7 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.545
 // screen 픽셀이면 표시색(감마 보정 후), 아니면 0
 vec3 scrCol(vec2 p) {
   vec4 n = texture2D(tDiffuse, p);
-  return n.a < 0.5 ? pow(max(n.rgb, 0.0), vec3(1.0 / 2.2)) : vec3(0.0);
+  return n.a < 0.25 ? pow(max(n.rgb, 0.0), vec3(1.0 / 2.2)) : vec3(0.0);
 }
 
 void main() {
@@ -137,7 +150,8 @@ void main() {
   vec2 tx = 1.0 / uRes;
   vec4 s = texture2D(tDiffuse, uv);
   vec3 c = pow(max(s.rgb, 0.0), vec3(1.0 / 2.2));        // linear → sRGB
-  bool scr = s.a < 0.5;
+  bool txt = s.a < 0.25;                 // 글자 획
+  bool capped = !txt && s.a < 0.75;      // 화면 요소 (밝기 제한)
 
   // 글로우: 주변 screen 픽셀 색을 약하게 번지게 (가까울수록 강함)
   vec3 glow = vec3(0.0);
@@ -150,10 +164,9 @@ void main() {
   vec2 d = uv - 0.5;
   float vig = dot(d, d);
 
-  if (scr) {
-    // 글자 화면: 팔레트·디더링 없음. 노이즈/비네팅은 아주 약하게.
-    c += glow * 0.45;
-    c *= 1.0 - vig * 0.35;
+  if (txt) {
+    // 글자 획만: 팔레트·디더링 없음. 노이즈/비네팅은 아주 약하게.
+    c *= 1.0 - vig * 0.35;                  // 글자 획 색은 그대로 (글로우를 더하면 노랗게 떠서 제외)
     c += (hash(px + floor(uTime * 24.0) * vec2(17.3, 91.7)) - 0.5) * uNoise * 0.3;
     c = mix(c, uTint, uTintAmt * 0.5);
     c *= 1.0 - uFade;
@@ -161,15 +174,23 @@ void main() {
     return;
   }
 
-  c += glow * 0.55;                                       // 화면 주변 벽에 번지는 빛
+  c += glow * 0.55;                                       // 글자 주변으로 번지는 빛
+  c *= uExposure;                                         // 전체 노출
   c = mix(c, uTint, uTintAmt);
   c *= 1.0 - vig * 1.25;                                  // 비네팅
   c += (hash(px + floor(uTime * 24.0) * vec2(17.3, 91.7)) - 0.5) * uNoise;  // 필름 노이즈
   c *= 1.0 - uFade;
   c += (bayer(px) - 0.5) * 0.085;                         // 4x4 Bayer
+  // 밝기 상한: 화면 요소는 LED 글자의 60%, 그 외 모든 픽셀도 LED 글자의 90% (방에서 가장 밝은 건 LED 글자)
+  float capL = capped ? uCap : uRoomCap;
+  {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    if (l > capL) c *= capL / l;
+  }
   float best = 1e9;
   vec3 outc = uPal[0];
   for (int i = 0; i < 16; i++) {
+    if (uPalLuma[i] > capL + 0.002) continue;             // 상한보다 밝은 팔레트 색은 쓰지 않음
     vec3 e = c - uPal[i];
     float dist = dot(e * e, vec3(0.30, 0.55, 0.15));
     if (dist < best) { best = dist; outc = uPal[i]; }
@@ -192,6 +213,10 @@ export class PS1Pipeline {
       uTintAmt: { value: 0 },
       uFade: { value: 0 },
       uNoise: { value: 0.035 },
+      uPalLuma: { value: PALETTE.map(h => { const v = hexToVec3(h); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; }) },
+      uCap: { value: CAP_RATIO * (() => { const v = hexToVec3(LED_ON); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; })() },
+      uRoomCap: { value: ROOM_CAP_RATIO * (() => { const v = hexToVec3(LED_ON); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; })() },
+      uExposure: { value: EXPOSURE },
     };
     this.quadScene = new THREE.Scene();
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

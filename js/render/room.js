@@ -7,12 +7,13 @@
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
 import { getCharmIcon, ICON_SIZE } from '../icons.js';
-import { mat, screenMat } from './ps1.js';
-import { drawText, frameRect } from './pixfont.js';
+import { mat, FLAG_CAP } from './ps1.js';
+import { makeDisplay } from './display.js';
+import { drawText, frameRect, textWidth } from './pixfont.js';
 import { getTexture, canvasTexture } from './textures.js';
 import { prop, material } from './models.js';
 import { buildSlotMachine } from './machine.js';
-import { drawSegText, padNum, LED_ON, LED_BG, CREAM } from './led.js';
+import { drawSegTextLayers, padNum, LED_ON, LED_BG, LABEL } from './led.js';
 
 export const ROOM = { w: 3, d: 3, h: 2.4 };
 const HW = ROOM.w / 2, HD = ROOM.d / 2;
@@ -64,16 +65,16 @@ function buildLight(scene) {
   const tubeMat = mat({ basic: true, color: 0xdfe8cf });
   const tube = mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.05, 6), tubeMat, 0, ROOM.h - 0.37, -0.22, scene);
   tube.rotation.z = Math.PI / 2;
-  const light = new THREE.PointLight(0xd8e4c4, 3.2, 7, 1.1);
+  const light = new THREE.PointLight(0xd8e4c4, 2.7, 7, 1.1);
   light.position.set(0, ROOM.h - 0.5, -0.2);
   scene.add(light);
-  const amb = new THREE.HemisphereLight(0x6a7460, 0x201810, 0.55);
+  const amb = new THREE.HemisphereLight(0x6a7460, 0x201810, 0.45);
   scene.add(amb);
-  return { light, tube, tubeMat, amb, base: 3.2 };
+  return { light, tube, tubeMat, amb, base: 2.7 };
 }
 
 // ── ATM (왼쪽 벽, 코드로 생성) ──────────────────────────────
-// 화면/버튼 라벨은 screen 머티리얼 + 픽셀 폰트. 한글 없음.
+// 화면/버튼은 2레이어: 배경(팔레트·디더링, 밝기 제한) + 숫자·라벨 획(후처리 제외). 한글 없음.
 function buildATM(scene) {
   const g = new THREE.Group();
   g.position.set(-HW, 0, 0.3);
@@ -86,35 +87,34 @@ function buildATM(scene) {
   mesh(B(0.78, 1.2, 0.34), body, 0, 1.1, 0.17, g);
   mesh(B(0.82, 0.06, 0.42), dark, 0, 1.73, 0.2, g);    // 차양
   // 화면 108x88
-  const [sc, sx] = textCanvas(108, 88);
-  const stex = canvasTexture(sc);
-  const scr = mesh(new THREE.PlaneGeometry(0.5, 0.5 * 88 / 108), screenMat(stex), 0, 1.36, 0.352, g);
-  scr.userData.action = 'atm:screen';
-  targets.push(scr);
+  const scr = makeDisplay(108, 88, 0.5, 0.5 * 88 / 108);
+  scr.group.position.set(0, 1.36, 0.352);
+  scr.setAction('atm:screen');
+  g.add(scr.group);
+  targets.push(...scr.meshes);
   mesh(B(0.56, 0.47, 0.02), dark, 0, 1.36, 0.338, g);
 
-  // 키패드 (+1 +5 +10 ALL) — 크게, 라벨은 밝은 크림색, 입금 가능하면 테두리가 주황으로 약하게 빛남
+  // 키패드 (+1 +5 +10 ALL) — 큰 버튼. 입금 가능하면 테두리가 주황빛으로 은은하게 숨 쉰다.
   const labels = ['+1', '+5', '+10', 'ALL'];
-  const keys = [], kc = [];
+  const keys = [], kd = [];
   labels.forEach((lab, i) => {
-    const [cv, cx] = textCanvas(44, 24);
-    const tex = canvasTexture(cv);
-    const k = mesh(B(0.22, 0.12, 0.03), [dark, dark, dark, dark, screenMat(tex), dark],
-      -0.125 + (i % 2) * 0.25, i < 2 ? 1.05 : 0.91, 0.355, g);
-    k.userData.action = 'atm:' + (i === 3 ? 'all' : lab.slice(1));
+    const k = mesh(B(0.22, 0.12, 0.03), dark, -0.125 + (i % 2) * 0.25, i < 2 ? 1.05 : 0.91, 0.355, g);
+    const d = makeDisplay(44, 24, 0.22, 0.12);
+    d.group.position.z = 0.0155;
+    k.add(d.group);
+    const action = 'atm:' + (i === 3 ? 'all' : lab.slice(1));
+    k.userData.action = action; d.setAction(action);
     k.userData.baseZ = 0.355;
-    targets.push(k); keys.push(k);
-    kc.push({ cv, cx, tex, lab });
+    targets.push(k, ...d.meshes); keys.push(k); kd.push({ d, lab });
   });
   let enabled = false, phase = 0, pressed = null, pressT = 0, t = 0;
   function drawKeys() {
-    kc.forEach(({ cx, tex, lab }, i) => {
-      cx.fillStyle = i === 3 ? '#3a120d' : '#1a1712';
-      cx.fillRect(0, 0, 44, 24);
-      frameRect(cx, 0, 0, 44, 24, 2, enabled ? (phase ? LED_ON : '#c4701a') : '#3a3326');
-      if (enabled) frameRect(cx, 2, 2, 40, 20, 1, phase ? '#6a3a0c' : '#3a2008'); // 안쪽 은은한 빛
-      drawText(cx, lab, 22, 5, 2, enabled ? CREAM : '#8a8470', 'center');
-      tex.needsUpdate = true;
+    kd.forEach(({ d, lab }, i) => {
+      d.clear(i === 3 ? '#2e120e' : '#1a1712');
+      frameRect(d.bg.ctx, 0, 0, 44, 24, 2, enabled ? (phase ? '#b5651f' : '#8a4c1a') : '#2e281e');   // 주황 테두리 (밝기 제한 안에서 숨 쉼)
+      if (enabled) frameRect(d.bg.ctx, 2, 2, 40, 20, 1, phase ? '#5a3010' : '#3a2010');
+      drawText(d.fg.ctx, lab, 22, 5, 2, enabled ? LABEL : '#5e5646', 'center');
+      d.flush();
     });
   }
   drawKeys();
@@ -122,21 +122,22 @@ function buildATM(scene) {
   // 카드/지폐 투입구
   mesh(B(0.34, 0.025, 0.02), mat({ color: 0x050505 }), 0, 0.78, 0.35, g);
   mesh(B(0.26, 0.08, 0.03), dark, 0, 0.67, 0.35, g);
-  const glow = new THREE.PointLight(0xffb070, 0.35, 1.6, 1.5);
+  const glow = new THREE.PointLight(0xffb070, 0.3, 1.6, 1.5);
   glow.position.set(0, 1.35, 0.6);
   g.add(glow);
 
   return {
     group: g, targets,
     draw(remain, deposited, debt, roundsLeft) {
-      sx.fillStyle = LED_BG; sx.fillRect(0, 0, 108, 88);
-      frameRect(sx, 0, 0, 108, 88, 2, '#5a3008');
-      drawText(sx, 'DEBT', 6, 5, 2, CREAM);
-      const digits = padNum(remain, 5);
-      drawSegText(sx, digits, 14, 22, 14, 22, 3, 3);   // 5자리 × 14 + 간격 → 82px
-      drawText(sx, `${deposited}/${debt}`, 6, 49, 2, CREAM);
-      drawText(sx, `ROUNDS ${roundsLeft}`, 6, 68, 2, LED_ON);
-      stex.needsUpdate = true;
+      const { bg, fg } = scr;
+      scr.clear(LED_BG);
+      frameRect(bg.ctx, 0, 0, 108, 88, 2, '#3a2410');
+      drawText(fg.ctx, 'DEBT', 6, 5, 2, '#a8763c');
+      drawSegTextLayers(bg.ctx, fg.ctx, padNum(remain, 5), 14, 22, 14, 22, 3, 3);   // 5자리 × 14 + 간격 → 82px
+      drawText(fg.ctx, `${deposited}/${debt}`, 6, 49, 2, LED_ON);
+      drawText(fg.ctx, 'ROUNDS', 6, 68, 2, '#a8763c');
+      drawText(fg.ctx, String(roundsLeft), 6 + textWidth('ROUNDS ', 2) + 2, 68, 2, LED_ON);
+      scr.flush();
     },
     setEnabled(v) { if (v !== enabled) { enabled = v; drawKeys(); } },
     press(action) { pressed = keys.find(k => k.userData.action === action); pressT = 0.15; },
@@ -151,7 +152,7 @@ function buildATM(scene) {
 }
 
 // ── 선반 상점 (오른쪽 벽, 코드로 생성) ──────────────────────
-// 가격표/포스트잇/CLOSED 는 screen 머티리얼 + 픽셀 폰트(숫자·짧은 영어만).
+// 가격표/포스트잇/CLOSED 는 일반 파이프라인(팔레트·디더링) + 밝기 제한. 숫자·짧은 영어만.
 function buildShelf(scene) {
   const g = new THREE.Group();
   g.position.set(HW - 0.24, 0, 0.3);
@@ -167,66 +168,65 @@ function buildShelf(scene) {
   const b1 = prop('box02', 0.5, 'cardboard'); b1.position.set(-0.3, 0.262, 0); b1.scale.setScalar(0.75); g.add(b1);
   const can = prop('beercan', 0.14, 'rust'); can.position.set(0.35, 0.7125, 0.05); g.add(can);
 
-  // 진열 부적 4개 (눈높이 칸): 아이콘 + 가격표
+  // 평면 하나짜리 화면 (배경 레이어만) — 팔레트·디더링 + 밝기 제한
+  const flat = (w, h, pw, ph, x, y, z, rot = 0) => {
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false;
+    const tex = canvasTexture(canvas);
+    const m = mesh(new THREE.PlaneGeometry(pw, ph), mat({ basic: true, map: tex, flag: FLAG_CAP }), x, y, z, g);
+    m.rotation.z = rot;
+    return { mesh: m, canvas, ctx, tex, w, h };
+  };
+
+  // 진열 부적 4개: 아이콘(일반 조명 받는 평면) + 가격표
   const items = [];
   for (let i = 0; i < 4; i++) {
     const ix = -0.45 + i * 0.3;
     const c = document.createElement('canvas'); c.width = c.height = ICON_SIZE;
     const tex = canvasTexture(c);
-    const icon = mesh(new THREE.PlaneGeometry(0.2, 0.2), screenMat(tex, { cut: true }), ix, 1.25, 0.02, g);
-    const [pc, px] = textCanvas(48, 20);
-    const ptex = canvasTexture(pc);
-    const tag = mesh(new THREE.PlaneGeometry(0.29, 0.29 * 20 / 48), screenMat(ptex), ix, 1.03, 0.208, g);
+    const icon = mesh(new THREE.PlaneGeometry(0.2, 0.2), mat({ map: tex, alphaTest: 0.5 }), ix, 1.25, 0.02, g);
+    const tag = flat(48, 20, 0.29, 0.29 * 20 / 48, ix, 1.03, 0.208);
     const stand = mesh(B(0.2, 0.01, 0.16), mat({ color: 0x2a2620 }), ix, 1.14, 0.02, g);
-    icon.userData.action = tag.userData.action = stand.userData.action = 'shop:' + i;
-    targets.push(icon, tag);
-    items.push({ icon, tex, c, tag, ptex, px, pc, baseY: 1.25 });
+    icon.userData.action = tag.mesh.userData.action = stand.userData.action = 'shop:' + i;
+    targets.push(icon, tag.mesh);
+    items.push({ icon, tex, c, tag, baseY: 1.25 });
   }
 
   // 포스트잇 (기둥에 붙은 낙서)
-  const postit = (w, h, cw, ch, x, y, rot) => {
-    const [cv, cx] = textCanvas(cw, ch);
-    const t = canvasTexture(cv);
-    const m = mesh(new THREE.PlaneGeometry(w, h), screenMat(t), x, y, 0.205, g);
-    m.rotation.z = rot;
-    return { mesh: m, cv, cx, t, cw, ch };
-  };
-  const refreshNote = postit(0.27, 0.18, 60, 40, -0.72, 1.36, 0.06);
+  const refreshNote = flat(60, 40, 0.27, 0.18, -0.72, 1.36, 0.205, 0.06);
   refreshNote.mesh.userData.action = 'shop:refresh';
   targets.push(refreshNote.mesh);
-  const hintNote = postit(0.27, 0.18, 60, 40, 0.72, 1.44, -0.08);
-  const doodle = postit(0.18, 0.18, 40, 40, 0.72, 0.98, 0.12);
+  const hintNote = flat(60, 40, 0.27, 0.18, 0.72, 1.44, 0.205, -0.08);
+  const doodle = flat(40, 40, 0.18, 0.18, 0.72, 0.98, 0.205, 0.12);
   {
-    const { cx, t } = doodle;
-    cx.fillStyle = '#e8d060'; cx.fillRect(0, 0, 40, 40);
-    frameRect(cx, 8, 6, 24, 24, 2, '#3a2a10');
-    cx.fillStyle = '#3a2a10';
-    for (let k = 0; k < 5; k++) { cx.fillRect(12 + k, 12 + k, 2, 2); cx.fillRect(24 - k, 12 + k, 2, 2); } // X 눈
-    cx.fillRect(14, 24, 12, 2);
-    cx.fillRect(18, 32, 4, 4);
-    t.needsUpdate = true;
+    const { ctx, tex } = doodle;
+    ctx.fillStyle = '#9a8a3c'; ctx.fillRect(0, 0, 40, 40);
+    frameRect(ctx, 8, 6, 24, 24, 2, '#2a1c06');
+    ctx.fillStyle = '#2a1c06';
+    for (let k = 0; k < 5; k++) { ctx.fillRect(12 + k, 12 + k, 2, 2); ctx.fillRect(24 - k, 12 + k, 2, 2); } // X 눈
+    ctx.fillRect(14, 24, 12, 2); ctx.fillRect(18, 32, 4, 4);
+    tex.needsUpdate = true;
   }
-  const writeNote = (n, lines, bg = '#e8d060') => {
-    n.cx.fillStyle = bg; n.cx.fillRect(0, 0, n.cw, n.ch);
+  const writeNote = (n, lines, bg = '#9a8a3c') => {
+    n.ctx.fillStyle = bg; n.ctx.fillRect(0, 0, n.w, n.h);
     const total = lines.length * 14 + (lines.length - 1) * 4;
-    lines.forEach((l, i) => drawText(n.cx, l, n.cw / 2, Math.round((n.ch - total) / 2) + i * 18, 2, '#2a1c06', 'center'));
-    n.t.needsUpdate = true;
+    lines.forEach((l, i) => drawText(n.ctx, l, n.w / 2, Math.round((n.h - total) / 2) + i * 18, 2, '#1d150f', 'center'));
+    n.tex.needsUpdate = true;
   };
 
   // 닫힘 표시 (상점 단계가 아닐 때)
-  const [cc, cx2] = textCanvas(112, 28);
-  cx2.fillStyle = '#1a0a08'; cx2.fillRect(0, 0, 112, 28);
-  frameRect(cx2, 0, 0, 112, 28, 2, '#8a2018');
-  drawText(cx2, 'CLOSED', 56, 3 + 1, 3, '#ff4a3a', 'center');
-  const closed = mesh(new THREE.PlaneGeometry(0.5, 0.125), screenMat(canvasTexture(cc)), 0, 1.38, 0.23, g);
-  closed.rotation.z = 0.04;
+  const closed = flat(112, 28, 0.5, 0.125, 0, 1.38, 0.23, 0.04);
+  closed.ctx.fillStyle = '#1a0a08'; closed.ctx.fillRect(0, 0, 112, 28);
+  frameRect(closed.ctx, 0, 0, 112, 28, 2, '#6e2018');
+  drawText(closed.ctx, 'CLOSED', 56, 4, 3, '#cc2a1d', 'center');
+  closed.tex.needsUpdate = true;
 
   let t = 0;
   return {
     group: g, targets,
     render(state, game) {
       const open = state.phase === 'shop' && state.shop;
-      closed.visible = !open;
+      closed.mesh.visible = !open;
       items.forEach((it, i) => {
         const s = open ? state.shop.stock[i] : null;
         const x = it.c.getContext('2d');
@@ -234,18 +234,19 @@ function buildShelf(scene) {
         if (s && !s.sold) x.drawImage(getCharmIcon(s.id), 0, 0);
         it.tex.needsUpdate = true;
         it.icon.visible = !!(s && !s.sold);
-        it.tag.visible = !!s;
+        it.tag.mesh.visible = !!s;
         if (s) {
-          it.px.fillStyle = '#e6dcc0'; it.px.fillRect(0, 0, 48, 20);
-          frameRect(it.px, 0, 0, 48, 20, 1, '#8a7a58');
+          const t2 = it.tag;
+          t2.ctx.fillStyle = '#241a10'; t2.ctx.fillRect(0, 0, 48, 20);
+          frameRect(t2.ctx, 0, 0, 48, 20, 1, '#4a3820');
           const afford = state.wallet >= s.price;
-          drawText(it.px, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#b02a1c' : afford ? '#1a1410' : '#a0301c', 'center');
-          it.ptex.needsUpdate = true;
+          drawText(t2.ctx, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#cc2a1d' : afford ? '#c8b890' : '#8a4a3a', 'center');
+          t2.tex.needsUpdate = true;
         }
       });
       if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', `${game.refreshPrice()}¢`]);
-      else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', '--'], '#c8b448');
-      writeNote(hintNote, open ? ['PULL', 'LEVER'] : ['PAY', 'UP'], '#e0c850');
+      else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', '--'], '#7a6c30');
+      writeNote(hintNote, open ? ['PULL', 'LEVER'] : ['PAY', 'UP'], '#8a7a34');
     },
     update(dt) {
       t += dt;
@@ -331,21 +332,21 @@ function buildTable(scene) {
   paperHit.material.opacity = 0; paperHit.material.depthWrite = false;
   paperHit.userData.action = 'rules';
   targets.push(paperHit);
-  // 주황 LED 카운터  "DUE 0/3"  (80x22 텍스처, 숫자 세그먼트 두께 3px)
+  // 주황 LED 카운터  "DUE 0/3"  (80x22, 7세그 두께 3px). 켜진 획만 후처리 제외.
   const ledBox = mesh(B(0.34, 0.1, 0.08), mat({ map: getTexture('metal_dark'), color: 0x2a2a28 }), 0.16, top + 0.05, 0.19, g);
   ledBox.rotation.set(-0.2, 0.5, 0, 'YXZ');
-  const [lc, lx] = textCanvas(80, 22);
-  const ltex = canvasTexture(lc);
-  mesh(new THREE.PlaneGeometry(0.3, 0.3 * 22 / 80), screenMat(ltex), 0, 0, 0.052, ledBox);
+  const d = makeDisplay(80, 22, 0.3, 0.3 * 22 / 80, { lift: 0.004 });
+  d.group.position.z = 0.044;
+  ledBox.add(d.group);
   return {
     group: g, targets,
     setCounter(done, total) {
-      lx.fillStyle = LED_BG; lx.fillRect(0, 0, 80, 22);
-      drawText(lx, 'DUE', 3, 4, 2, CREAM);
-      drawSegText(lx, `${done}`, 42, 2, 10, 18, 3, 3);
-      drawText(lx, '/', 55, 4, 2, LED_ON);
-      drawSegText(lx, `${total}`, 68, 2, 10, 18, 3, 3);
-      ltex.needsUpdate = true;
+      d.clear(LED_BG);
+      drawText(d.fg.ctx, 'DUE', 3, 4, 2, LABEL);
+      drawSegTextLayers(d.bg.ctx, d.fg.ctx, `${done}`, 42, 2, 10, 18, 3, 3);
+      drawText(d.fg.ctx, '/', 55, 4, 2, LED_ON);
+      drawSegTextLayers(d.bg.ctx, d.fg.ctx, `${total}`, 68, 2, 10, 18, 3, 3);
+      d.flush();
     },
   };
 }

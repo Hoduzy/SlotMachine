@@ -39,8 +39,10 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/assets.js`, `js/icons.js` | 에셋 교체 구조 + 절차적 픽셀 아이콘 |
 | `js/ui2d.js` | 1단계 2D 화면 (`2d.html`) |
 | `js/ui3d.js` | 3D 화면 컨트롤러: 시점 드래그, 탭 레이캐스트, 스핀 연출, 자막/패널 |
-| `js/render/ps1.js` | 저해상도(짧은 변 360px) 렌더 타깃 + 정점 스내핑 + 16색 팔레트·Bayer 디더·노이즈·비네팅. `screenMat` 으로 만든 글자 화면은 알파 마스크로 표시해 팔레트·디더링을 건너뛰고 글로우만 받는다 |
+| `js/render/ps1.js` | 저해상도(짧은 변 360px) 렌더 타깃 + 정점 스내핑 + 16색 팔레트·Bayer 디더·노이즈·비네팅. 알파 마커 3단계: 일반 / 화면 요소(최대 밝기 = LED 글자의 60%) / 글자 획(팔레트·디더링 제외) |
+| `js/render/display.js` | 2레이어 디스플레이: 배경(팔레트·디더링) + 글자 획(후처리 제외, LED/ATM 숫자·버튼 라벨만) |
 | `js/render/pixfont.js` | 5x7 비트맵 픽셀 폰트 (3D 안의 글자는 전부 이걸로, 한글 없음) |
+| `js/icons.js` | 릴 심볼·부적 32x32 픽셀 아트 (색 3~4개 + 1px 갈색 외곽선). `assets/images/` 에 png 가 있으면 그걸로 교체 |
 | `js/render/textures.js` | 텍스처 로더 (파일 → 없으면 절차적 노이즈), NearestFilter |
 | `js/render/models.js` | 소품 GLB 로더 (파일 → 없으면 코드 도형), 크기 자동 맞춤 |
 | `js/render/machine.js` | 슬롯머신 (코드 전용): 릴 화면, LED, 레버, 버튼, 트레이, 부적 명판 |
