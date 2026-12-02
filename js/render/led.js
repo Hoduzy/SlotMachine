@@ -1,15 +1,17 @@
 // 7세그먼트 LED 그리기 (캔버스). 슬롯머신 상단, ATM, 탁자 카운터에서 공용.
-export const LED_ON = '#ff8a1e';
-export const LED_OFF = '#2a1406';
+// 꺼진 세그먼트는 거의 보이지 않을 만큼만 어둡게 칠해서 "8" 처럼 겹쳐 보이지 않게 한다.
+export const LED_ON = '#ff9a2e';
+export const LED_OFF = '#140a05';
+export const LED_BG = '#0a0806';
+export const CREAM = '#f2e6c8';
 
 const SEG = {
   '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc',
   '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', ' ': '', '_': 'd',
-  'A': 'abcefg', 'E': 'adefg', 'P': 'abefg', 'S': 'afgcd', 'L': 'def', 'r': 'eg', 'n': 'ceg', 'o': 'cdeg', 'C': 'adef', 'b': 'cdefg', 'd': 'bcdeg', 't': 'defg', 'U': 'bcdef', 'H': 'bcefg',
 };
 
-/** 한 글자: 셀 (x,y,w,h), 두께 t */
-export function drawSegChar(ctx, ch, x, y, w, h, t = 2, on = LED_ON, off = LED_OFF) {
+/** 한 글자: 셀 (x,y,w,h), 세그먼트 두께 t (기본 3px) — 전부 정수 좌표 */
+export function drawSegChar(ctx, ch, x, y, w, h, t = 3, on = LED_ON, off = LED_OFF) {
   const lit = SEG[ch] ?? '';
   const hh = Math.floor(h / 2);
   const segs = {
@@ -28,7 +30,7 @@ export function drawSegChar(ctx, ch, x, y, w, h, t = 2, on = LED_ON, off = LED_O
   }
 }
 
-export function drawSegText(ctx, str, x, y, w, h, gap = 2, t = 2, on, off) {
+export function drawSegText(ctx, str, x, y, w, h, gap = 3, t = 3, on, off) {
   for (let i = 0; i < str.length; i++) drawSegChar(ctx, str[i], x + i * (w + gap), y, w, h, t, on, off);
 }
 

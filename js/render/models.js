@@ -44,7 +44,7 @@ export function material(key) {
   const d = {
     wood:      { map: getTexture('wood_stained'), color: 0x9a8a78 },
     metalDark: { map: getTexture('metal_dark'), color: 0x8a8a80 },
-    blackMetal:{ map: getTexture('metal_dark'), color: 0x3a3a36 },
+    blackMetal:{ map: getTexture('metal_dark'), color: 0x66665e },
     rust:      { map: getTexture('metal_rust') },
     olive:     { map: getTexture('metal_olive') },
     paper:     { map: getTexture('paper_old'), color: 0xd8d0b8 },

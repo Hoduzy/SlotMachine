@@ -25,10 +25,11 @@
   button { font: inherit; touch-action: manipulation; }
 
   /* HUD */
-  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; pointer-events: none; font-size: 12px; }
+  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; right: 56px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; pointer-events: none; font-size: 12px; }
   #hud-info { color: var(--led); background: #000a; padding: 3px 8px; text-shadow: 0 0 4px #ff6a00; }
-  #hint { color: var(--muted); background: #000a; padding: 3px 8px; }
+  #hint { color: #b9b9a0; background: #000a; padding: 3px 8px; font-size: 13px; }
   #hud-top .spacer { flex: 1; }
+  #btn-help { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 12px; }
   #btn-help { pointer-events: auto; }
   .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 52px; height: 84px; background: #0008; border: 1px solid #2a2f25; color: #8d937b; font-size: 22px; cursor: pointer; }
   #nav-left { left: max(6px, env(safe-area-inset-left)); }

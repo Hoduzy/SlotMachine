@@ -7,11 +7,12 @@
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
 import { getCharmIcon, ICON_SIZE } from '../icons.js';
-import { mat } from './ps1.js';
+import { mat, screenMat } from './ps1.js';
+import { drawText, frameRect } from './pixfont.js';
 import { getTexture, canvasTexture } from './textures.js';
 import { prop, material } from './models.js';
 import { buildSlotMachine } from './machine.js';
-import { drawSegText, padNum, LED_ON } from './led.js';
+import { drawSegText, padNum, LED_ON, LED_BG, CREAM } from './led.js';
 
 export const ROOM = { w: 3, d: 3, h: 2.4 };
 const HW = ROOM.w / 2, HD = ROOM.d / 2;
@@ -72,6 +73,7 @@ function buildLight(scene) {
 }
 
 // ── ATM (왼쪽 벽, 코드로 생성) ──────────────────────────────
+// 화면/버튼 라벨은 screen 머티리얼 + 픽셀 폰트. 한글 없음.
 function buildATM(scene) {
   const g = new THREE.Group();
   g.position.set(-HW, 0, 0.3);
@@ -80,57 +82,68 @@ function buildATM(scene) {
   const targets = [];
   const body = mat({ map: getTexture('metal_olive', [1, 2]), color: 0x8a8c78 });
   const dark = mat({ map: getTexture('metal_dark'), color: 0x3a3a34 });
-  mesh(B(0.9, 1.5, 0.08), mat({ map: getTexture('metal_corrugated', [2, 3]), color: 0x6a6a60 }), 0, 1.0, 0.04, g); // 벽 프레임
-  mesh(B(0.66, 1.1, 0.34), body, 0, 1.05, 0.17, g);
-  mesh(B(0.7, 0.06, 0.4), dark, 0, 1.63, 0.2, g);    // 차양
-  // 화면
-  const [sc, sx] = textCanvas(96, 72);
+  mesh(B(1.0, 1.5, 0.08), mat({ map: getTexture('metal_corrugated', [2, 3]), color: 0x6a6a60 }), 0, 1.0, 0.04, g); // 벽 프레임
+  mesh(B(0.78, 1.2, 0.34), body, 0, 1.1, 0.17, g);
+  mesh(B(0.82, 0.06, 0.42), dark, 0, 1.73, 0.2, g);    // 차양
+  // 화면 108x88
+  const [sc, sx] = textCanvas(108, 88);
   const stex = canvasTexture(sc);
-  const scr = mesh(new THREE.PlaneGeometry(0.44, 0.33), mat({ basic: true, map: stex }), 0, 1.34, 0.352, g);
+  const scr = mesh(new THREE.PlaneGeometry(0.5, 0.5 * 88 / 108), screenMat(stex), 0, 1.36, 0.352, g);
   scr.userData.action = 'atm:screen';
   targets.push(scr);
-  mesh(B(0.5, 0.39, 0.02), dark, 0, 1.34, 0.335, g);
-  // 키패드 (+1 +5 +10 ALL)
-  const keys = [];
+  mesh(B(0.56, 0.47, 0.02), dark, 0, 1.36, 0.338, g);
+
+  // 키패드 (+1 +5 +10 ALL) — 크게, 라벨은 밝은 크림색, 입금 가능하면 테두리가 주황으로 약하게 빛남
   const labels = ['+1', '+5', '+10', 'ALL'];
+  const keys = [], kc = [];
   labels.forEach((lab, i) => {
-    const [kc, kx] = textCanvas(32, 20);
-    kx.fillStyle = i === 3 ? '#8a2018' : '#4a4a40'; kx.fillRect(0, 0, 32, 20);
-    kx.fillStyle = '#e8e0c8'; kx.font = 'bold 11px monospace'; kx.textAlign = 'center'; kx.textBaseline = 'middle';
-    kx.fillText(lab, 16, 11);
-    const km = mat({ map: canvasTexture(kc) });
-    const k = mesh(B(0.12, 0.075, 0.03), [dark, dark, dark, dark, km, dark], -0.2 + (i % 2) * 0.16 + (i >= 2 ? 0 : 0), 1.06 - Math.floor(i / 2) * 0.1, 0.35, g);
-    k.position.x = -0.09 + (i % 2) * 0.18;
+    const [cv, cx] = textCanvas(44, 24);
+    const tex = canvasTexture(cv);
+    const k = mesh(B(0.22, 0.12, 0.03), [dark, dark, dark, dark, screenMat(tex), dark],
+      -0.125 + (i % 2) * 0.25, i < 2 ? 1.05 : 0.91, 0.355, g);
     k.userData.action = 'atm:' + (i === 3 ? 'all' : lab.slice(1));
-    k.userData.baseZ = 0.35;
+    k.userData.baseZ = 0.355;
     targets.push(k); keys.push(k);
+    kc.push({ cv, cx, tex, lab });
   });
+  let enabled = false, phase = 0, pressed = null, pressT = 0, t = 0;
+  function drawKeys() {
+    kc.forEach(({ cx, tex, lab }, i) => {
+      cx.fillStyle = i === 3 ? '#3a120d' : '#1a1712';
+      cx.fillRect(0, 0, 44, 24);
+      frameRect(cx, 0, 0, 44, 24, 2, enabled ? (phase ? LED_ON : '#c4701a') : '#3a3326');
+      if (enabled) frameRect(cx, 2, 2, 40, 20, 1, phase ? '#6a3a0c' : '#3a2008'); // 안쪽 은은한 빛
+      drawText(cx, lab, 22, 5, 2, enabled ? CREAM : '#8a8470', 'center');
+      tex.needsUpdate = true;
+    });
+  }
+  drawKeys();
+
   // 카드/지폐 투입구
-  mesh(B(0.3, 0.02, 0.02), mat({ color: 0x050505 }), 0, 0.86, 0.345, g);
-  mesh(B(0.22, 0.06, 0.03), dark, 0, 0.75, 0.345, g);
-  // 화면 불빛
-  const glow = new THREE.PointLight(0x9ab890, 0.35, 1.6, 1.5);
+  mesh(B(0.34, 0.025, 0.02), mat({ color: 0x050505 }), 0, 0.78, 0.35, g);
+  mesh(B(0.26, 0.08, 0.03), dark, 0, 0.67, 0.35, g);
+  const glow = new THREE.PointLight(0xffb070, 0.35, 1.6, 1.5);
   glow.position.set(0, 1.35, 0.6);
   g.add(glow);
 
-  let pressed = null, pressT = 0;
   return {
     group: g, targets,
-    draw(remain, deposited, debt, roundsLeft, wallet) {
-      sx.fillStyle = '#061008'; sx.fillRect(0, 0, 96, 72);
-      sx.fillStyle = '#b4e0b0'; sx.font = 'bold 9px monospace'; sx.textBaseline = 'top';
-      sx.fillText('DEBT', 4, 3);
-      const on = '#9fe0a0', off = '#0e2412';
-      drawSegText(sx, padNum(remain, 5), 6, 14, 12, 20, 3, 2, on, off);
-      sx.font = 'bold 10px monospace';
-      sx.fillText(`PAID ${deposited}/${debt}`, 4, 39);
-      sx.fillText('ROUND', 4, 56);
-      drawSegText(sx, String(roundsLeft), 40, 52, 9, 16, 2, 2, on, off);
-      sx.fillText(`¢${wallet}`, 56, 56);
+    draw(remain, deposited, debt, roundsLeft) {
+      sx.fillStyle = LED_BG; sx.fillRect(0, 0, 108, 88);
+      frameRect(sx, 0, 0, 108, 88, 2, '#5a3008');
+      drawText(sx, 'DEBT', 6, 5, 2, CREAM);
+      const digits = padNum(remain, 5);
+      drawSegText(sx, digits, 14, 22, 14, 22, 3, 3);   // 5자리 × 14 + 간격 → 82px
+      drawText(sx, `${deposited}/${debt}`, 6, 49, 2, CREAM);
+      drawText(sx, `ROUNDS ${roundsLeft}`, 6, 68, 2, LED_ON);
       stex.needsUpdate = true;
     },
+    setEnabled(v) { if (v !== enabled) { enabled = v; drawKeys(); } },
     press(action) { pressed = keys.find(k => k.userData.action === action); pressT = 0.15; },
     update(dt) {
+      t += dt;
+      const ph = enabled ? Math.floor(t * 1.5) % 2 : 0;
+      if (ph !== phase) { phase = ph; drawKeys(); }
       for (const k of keys) k.position.z = k === pressed && pressT > 0 ? k.userData.baseZ - 0.015 : k.userData.baseZ;
       if (pressT > 0) pressT -= dt;
     },
@@ -138,6 +151,7 @@ function buildATM(scene) {
 }
 
 // ── 선반 상점 (오른쪽 벽, 코드로 생성) ──────────────────────
+// 가격표/포스트잇/CLOSED 는 screen 머티리얼 + 픽셀 폰트(숫자·짧은 영어만).
 function buildShelf(scene) {
   const g = new THREE.Group();
   g.position.set(HW - 0.24, 0, 0.3);
@@ -146,65 +160,66 @@ function buildShelf(scene) {
   const targets = [];
   const steel = mat({ map: getTexture('metal_peeling'), color: 0x8a8678 });
   const board = mat({ map: getTexture('metal_rust', [3, 1]), color: 0x8a7a68 });
-  // 기둥 4개 (앞면 기준 좌=-x, 우=+x 로컬)
-  for (const [x, z] of [[-0.62, 0.18], [0.62, 0.18], [-0.62, -0.18], [0.62, -0.18]]) mesh(B(0.04, 1.9, 0.04), steel, x, 0.95, z, g);
-  for (const y of [0.25, 0.7, 1.12, 1.55, 1.88]) mesh(B(1.28, 0.025, 0.4), board, 0, y, 0, g);
+  for (const [x, z] of [[-0.72, 0.18], [0.72, 0.18], [-0.72, -0.18], [0.72, -0.18]]) mesh(B(0.04, 1.9, 0.04), steel, x, 0.95, z, g);
+  for (const y of [0.25, 0.7, 1.12, 1.55, 1.88]) mesh(B(1.5, 0.025, 0.4), board, 0, y, 0, g);
 
-  // 아래 칸: 잡동사니 상자
+  // 아래 칸: 잡동사니
   const b1 = prop('box02', 0.5, 'cardboard'); b1.position.set(-0.3, 0.262, 0); b1.scale.setScalar(0.75); g.add(b1);
   const can = prop('beercan', 0.14, 'rust'); can.position.set(0.35, 0.7125, 0.05); g.add(can);
 
-  // 진열 부적 4개 (눈높이 칸 y=1.12)
+  // 진열 부적 4개 (눈높이 칸): 아이콘 + 가격표
   const items = [];
   for (let i = 0; i < 4; i++) {
     const ix = -0.45 + i * 0.3;
     const c = document.createElement('canvas'); c.width = c.height = ICON_SIZE;
     const tex = canvasTexture(c);
-    const icon = mesh(new THREE.PlaneGeometry(0.2, 0.2), mat({ basic: true, map: tex, transparent: true, alphaTest: 0.5 }), ix, 1.25, 0.02, g);
-    const [pc, px] = textCanvas(40, 16);
+    const icon = mesh(new THREE.PlaneGeometry(0.2, 0.2), screenMat(tex, { cut: true }), ix, 1.25, 0.02, g);
+    const [pc, px] = textCanvas(48, 20);
     const ptex = canvasTexture(pc);
-    const tag = mesh(new THREE.PlaneGeometry(0.16, 0.064), mat({ basic: true, map: ptex }), ix, 1.10, 0.205, g);
-    tag.rotation.x = -0.3;
+    const tag = mesh(new THREE.PlaneGeometry(0.29, 0.29 * 20 / 48), screenMat(ptex), ix, 1.03, 0.208, g);
     const stand = mesh(B(0.2, 0.01, 0.16), mat({ color: 0x2a2620 }), ix, 1.14, 0.02, g);
     icon.userData.action = tag.userData.action = stand.userData.action = 'shop:' + i;
     targets.push(icon, tag);
     items.push({ icon, tex, c, tag, ptex, px, pc, baseY: 1.25 });
   }
 
-  // 포스트잇 (기둥에 붙은 낙서) — 새로고침 / 힌트
-  const postit = (w, h, x, y, z, ry, rot) => {
-    const [cv, cx] = textCanvas(48, 48);
+  // 포스트잇 (기둥에 붙은 낙서)
+  const postit = (w, h, cw, ch, x, y, rot) => {
+    const [cv, cx] = textCanvas(cw, ch);
     const t = canvasTexture(cv);
-    const m = mesh(new THREE.PlaneGeometry(w, h), mat({ basic: true, map: t }), x, y, z, g);
-    m.rotation.set(0, ry, rot);
-    return { mesh: m, cv, cx, t };
+    const m = mesh(new THREE.PlaneGeometry(w, h), screenMat(t), x, y, 0.205, g);
+    m.rotation.z = rot;
+    return { mesh: m, cv, cx, t, cw, ch };
   };
-  const refreshNote = postit(0.14, 0.14, -0.62, 1.32, 0.205, 0, 0.06);
+  const refreshNote = postit(0.27, 0.18, 60, 40, -0.72, 1.36, 0.06);
   refreshNote.mesh.userData.action = 'shop:refresh';
   targets.push(refreshNote.mesh);
-  const hintNote = postit(0.13, 0.13, 0.62, 1.42, 0.205, 0, -0.08);
-  const doodle = postit(0.12, 0.12, 0.62, 0.95, 0.205, 0, 0.12);
+  const hintNote = postit(0.27, 0.18, 60, 40, 0.72, 1.44, -0.08);
+  const doodle = postit(0.18, 0.18, 40, 40, 0.72, 0.98, 0.12);
   {
     const { cx, t } = doodle;
-    cx.fillStyle = '#a89a4a'; cx.fillRect(0, 0, 48, 48);
-    cx.strokeStyle = '#3a2a10'; cx.lineWidth = 2;
-    cx.beginPath(); cx.arc(24, 18, 9, 0, 7); cx.stroke();
-    cx.fillStyle = '#3a2a10'; cx.fillRect(19, 15, 3, 3); cx.fillRect(26, 15, 3, 3);
-    cx.fillRect(14, 34, 20, 2); cx.font = 'bold 9px monospace'; cx.fillText('NO EXIT', 6, 45);
+    cx.fillStyle = '#e8d060'; cx.fillRect(0, 0, 40, 40);
+    frameRect(cx, 8, 6, 24, 24, 2, '#3a2a10');
+    cx.fillStyle = '#3a2a10';
+    for (let k = 0; k < 5; k++) { cx.fillRect(12 + k, 12 + k, 2, 2); cx.fillRect(24 - k, 12 + k, 2, 2); } // X 눈
+    cx.fillRect(14, 24, 12, 2);
+    cx.fillRect(18, 32, 4, 4);
     t.needsUpdate = true;
   }
-  const writeNote = (n, lines, bg = '#b8a64e') => {
-    n.cx.fillStyle = bg; n.cx.fillRect(0, 0, 48, 48);
-    n.cx.fillStyle = '#2a2008'; n.cx.font = 'bold 10px monospace'; n.cx.textAlign = 'center'; n.cx.textBaseline = 'middle';
-    lines.forEach((l, i) => n.cx.fillText(l, 24, 24 + (i - (lines.length - 1) / 2) * 12));
+  const writeNote = (n, lines, bg = '#e8d060') => {
+    n.cx.fillStyle = bg; n.cx.fillRect(0, 0, n.cw, n.ch);
+    const total = lines.length * 14 + (lines.length - 1) * 4;
+    lines.forEach((l, i) => drawText(n.cx, l, n.cw / 2, Math.round((n.ch - total) / 2) + i * 18, 2, '#2a1c06', 'center'));
     n.t.needsUpdate = true;
   };
 
-  // 닫힘 표시 (상점 단계가 아닐 때 걸려 있는 쇠사슬 판)
-  const [cc, cx2] = textCanvas(64, 20);
-  cx2.fillStyle = '#2a1a12'; cx2.fillRect(0, 0, 64, 20); cx2.fillStyle = '#cc2a1d'; cx2.font = 'bold 12px monospace'; cx2.textAlign = 'center'; cx2.textBaseline = 'middle'; cx2.fillText('CLOSED', 32, 11);
-  const closed = mesh(new THREE.PlaneGeometry(0.4, 0.125), mat({ basic: true, map: canvasTexture(cc) }), 0, 1.38, 0.23, g);
-  closed.rotation.z = 0.05;
+  // 닫힘 표시 (상점 단계가 아닐 때)
+  const [cc, cx2] = textCanvas(112, 28);
+  cx2.fillStyle = '#1a0a08'; cx2.fillRect(0, 0, 112, 28);
+  frameRect(cx2, 0, 0, 112, 28, 2, '#8a2018');
+  drawText(cx2, 'CLOSED', 56, 3 + 1, 3, '#ff4a3a', 'center');
+  const closed = mesh(new THREE.PlaneGeometry(0.5, 0.125), screenMat(canvasTexture(cc)), 0, 1.38, 0.23, g);
+  closed.rotation.z = 0.04;
 
   let t = 0;
   return {
@@ -219,19 +234,22 @@ function buildShelf(scene) {
         if (s && !s.sold) x.drawImage(getCharmIcon(s.id), 0, 0);
         it.tex.needsUpdate = true;
         it.icon.visible = !!(s && !s.sold);
-        it.px.fillStyle = '#d8cfb4'; it.px.fillRect(0, 0, 40, 16);
-        it.px.fillStyle = s && s.sold ? '#8a2018' : '#1a1410';
-        it.px.font = 'bold 11px monospace'; it.px.textAlign = 'center'; it.px.textBaseline = 'middle';
-        it.px.fillText(!s ? '--' : s.sold ? 'SOLD' : `${s.price}¢`, 20, 9);
-        it.ptex.needsUpdate = true;
+        it.tag.visible = !!s;
+        if (s) {
+          it.px.fillStyle = '#e6dcc0'; it.px.fillRect(0, 0, 48, 20);
+          frameRect(it.px, 0, 0, 48, 20, 1, '#8a7a58');
+          const afford = state.wallet >= s.price;
+          drawText(it.px, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#b02a1c' : afford ? '#1a1410' : '#a0301c', 'center');
+          it.ptex.needsUpdate = true;
+        }
       });
-      if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['REROLL', 'FREE', `x${state.freeRefresh}`] : ['REROLL', `${game.refreshPrice()}¢`]);
-      else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', 'TICKET', `x${state.freeRefresh}`] : ['...'], '#9a8c44');
-      writeNote(hintNote, open ? ['LEVER', '= NEXT', 'ROUND'] : ['PAY', 'OR', 'FALL'], '#b0a050');
+      if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', `${game.refreshPrice()}¢`]);
+      else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', '--'], '#c8b448');
+      writeNote(hintNote, open ? ['PULL', 'LEVER'] : ['PAY', 'UP'], '#e0c850');
     },
     update(dt) {
       t += dt;
-      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.006; });
+      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.004; });
     },
   };
 }
@@ -239,7 +257,7 @@ function buildShelf(scene) {
 // ── 전화기 (뒤쪽 벽) ───────────────────────────────────────
 function buildPhone(scene) {
   const g = new THREE.Group();
-  g.position.set(0.1, 0, HD - 0.18);
+  g.position.set(0.3, 0, HD - 0.18);
   g.rotation.y = Math.PI; // 앞면이 -Z(방 안쪽)
   scene.add(g);
   const wood = material('wood');
@@ -262,6 +280,9 @@ function buildPhone(scene) {
   bulb.rotation.z = Math.PI;
   scene.add(bulb);
   mesh(B(0.006, 0.5, 0.006), cordM, 0.35, 2.15, HD - 0.55, scene);
+  const bulbLight = new THREE.PointLight(0xffc890, 1.1, 2.6, 1.4);
+  bulbLight.position.set(0.35, 1.7, HD - 0.7);
+  scene.add(bulbLight);
   let ring = 0, t = 0;
   return {
     group: g, targets: [hit],
@@ -280,7 +301,7 @@ function buildPhone(scene) {
 // ── 탁자 + 잡동사니 + LED 카운터 ────────────────────────────
 function buildTable(scene) {
   const g = new THREE.Group();
-  g.position.set(-0.82, 0, -0.95);
+  g.position.set(-0.74, 0, -0.95);
   scene.add(g);
   const targets = [];
   const table = prop('table', 0.72, 'wood', { axis: 'y' });
@@ -310,21 +331,20 @@ function buildTable(scene) {
   paperHit.material.opacity = 0; paperHit.material.depthWrite = false;
   paperHit.userData.action = 'rules';
   targets.push(paperHit);
-  // 주황 LED 카운터 "기한: 0 / 3"
-  const ledBox = mesh(B(0.28, 0.09, 0.08), mat({ map: getTexture('metal_dark'), color: 0x2a2a28 }), 0.12, top + 0.035, 0.19, g);
-  ledBox.rotation.set(-0.25, 0.58, 0, 'YXZ');
-  const [lc, lx] = textCanvas(80, 24);
+  // 주황 LED 카운터  "DUE 0/3"  (80x22 텍스처, 숫자 세그먼트 두께 3px)
+  const ledBox = mesh(B(0.34, 0.1, 0.08), mat({ map: getTexture('metal_dark'), color: 0x2a2a28 }), 0.16, top + 0.05, 0.19, g);
+  ledBox.rotation.set(-0.2, 0.5, 0, 'YXZ');
+  const [lc, lx] = textCanvas(80, 22);
   const ltex = canvasTexture(lc);
-  const face = mesh(new THREE.PlaneGeometry(0.26, 0.078), mat({ basic: true, map: ltex }), 0, 0, 0.041, ledBox);
+  mesh(new THREE.PlaneGeometry(0.3, 0.3 * 22 / 80), screenMat(ltex), 0, 0, 0.052, ledBox);
   return {
     group: g, targets,
     setCounter(done, total) {
-      lx.fillStyle = '#000'; lx.fillRect(0, 0, 80, 24);
-      lx.fillStyle = LED_ON; lx.font = 'bold 13px sans-serif'; lx.textBaseline = 'middle';
-      lx.fillText('기한:', 2, 13);
-      drawSegText(lx, `${done}`, 42, 3, 9, 18, 2, 2);
-      lx.fillRect(55, 16, 2, 2); lx.fillRect(57, 12, 2, 2); lx.fillRect(59, 8, 2, 2);
-      drawSegText(lx, `${total}`, 66, 3, 9, 18, 2, 2);
+      lx.fillStyle = LED_BG; lx.fillRect(0, 0, 80, 22);
+      drawText(lx, 'DUE', 3, 4, 2, CREAM);
+      drawSegText(lx, `${done}`, 42, 2, 10, 18, 3, 3);
+      drawText(lx, '/', 55, 4, 2, LED_ON);
+      drawSegText(lx, `${total}`, 68, 2, 10, 18, 3, 3);
       ltex.needsUpdate = true;
     },
   };
@@ -375,7 +395,7 @@ function buildClutter(scene) {
   add('trashbag', 0.6, 'bag', 1.15, 0, 1.15, 0.8);
   add('beercan', 0.13, 'rust', 0.85, 0, 0.95, 0, {}).rotation.z = Math.PI / 2;
   add('beercan', 0.13, 'rust', -0.95, 0, 0.55, 0);
-  const chair = add('chair', 0.95, 'olive', 0, 0, 0.62, Math.PI, { axis: 'y' });
+  const chair = add('chair', 0.95, 'olive', -0.55, 0, 0.95, Math.PI + 0.5, { axis: 'y' });
   return { chair };
 }
 
@@ -396,5 +416,6 @@ export function buildRoom(scene) {
   scene.fog = new THREE.Fog(0x0a0b09, 2.2, 5.5);
   scene.background = new THREE.Color(0x0a0b09);
   const targets = [...machine.targets, ...atm.targets, ...shelf.targets, ...phone.targets, ...table.targets];
-  return { light, machine, atm, shelf, phone, table, trapdoor, clutter, targets };
+  const focus = { machine: machine.group, atm: atm.group, phone: phone.group, shelf: shelf.group };
+  return { light, machine, atm, shelf, phone, table, trapdoor, clutter, targets, focus };
 }

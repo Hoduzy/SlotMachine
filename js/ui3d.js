@@ -32,7 +32,7 @@ export class UI3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.pipeline = new PS1Pipeline(this.renderer);
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.05, 20);
+    this.camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.12, 14);
     this.camera.rotation.order = 'YXZ';
     this.camera.position.copy(EYE);
     this.room = buildRoom(this.scene);
@@ -40,7 +40,8 @@ export class UI3D {
     this.screen = this.machine.screen;
 
     // 시점
-    this.yaw = 0; this.pitch = -0.1; this.targetYaw = 0; this.targetPitch = -0.1;
+    this.yaw = 0; this.pitch = 0; this.targetYaw = 0; this.targetPitch = 0; this.lockPitch = false;
+    this.poses = [];
     this.shakeT = 0; this.shakeAmp = 0;
     this.fall = null;     // 게임오버 낙하 연출
     this.flick = { light: 1, t: 0, next: 2 };
@@ -71,13 +72,60 @@ export class UI3D {
     this.renderer.domElement.style.width = w + 'px';
     this.renderer.domElement.style.height = h + 'px';
     this.pipeline.setSize(w, h);
-    const aspect = w / h;
-    this.camera.aspect = aspect;
-    // 세로 화면에서도 좌우가 충분히 보이도록 가로 시야 최소 70°
-    const minH = THREE.MathUtils.degToRad(76);
-    const vFromH = 2 * Math.atan(Math.tan(minH / 2) / aspect);
-    this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(THREE.MathUtils.degToRad(64), vFromH)), 64, 100);
-    this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h;
+    this.computePoses();
+  }
+
+  // ── 카메라 자동 프레이밍 ─────────────────────────────────
+  // 각 시점(슬롯머신/ATM/전화기/선반)마다 오브젝트의 경계 상자(위쪽 LED ~ 아래 버튼)가
+  // 화면 비율과 상관없이 여유 있게 들어오도록 카메라 위치와 시야각을 계산한다.
+  // 시점 사이를 드래그로 돌 때는 가장 가까운 시점들의 포즈를 부드럽게 섞는다.
+  computePoses() {
+    const aspect = this.camera.aspect;
+    const f0 = this.room.focus;
+    const defs = [
+      { obj: f0.machine, yaw: 0,                 y0: 0.5,  y1: 2.05, inset: 0.25, minHH: 0 },     // LED(위) ~ 빨간 버튼·명판(아래)
+      { obj: f0.atm,     yaw: Math.PI / 2,       y0: 0.45, y1: 1.85, inset: 0,    minHH: 0 },     // 차양 ~ 키패드·투입구
+      { obj: f0.phone,   yaw: Math.PI,           y0: 0.7,  y1: 1.4,  inset: 0,    minHH: 0.42 },
+      { obj: f0.shelf,   yaw: -Math.PI / 2,      y0: 0.55, y1: 2.0,  inset: 0,    minHH: 0 },
+    ];
+    const MARGIN = 1.1, BASE_FOV = 60, LIMIT = 0.6, EYE_Y = 1.2;
+    const t0 = Math.tan(THREE.MathUtils.degToRad(BASE_FOV) / 2);
+    this.poses = defs.map(d => {
+      d.obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(d.obj);
+      box.min.y = Math.max(box.min.y, d.y0); box.max.y = Math.min(box.max.y, d.y1);
+      const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+      const f = new THREE.Vector3(-Math.round(Math.sin(d.yaw)), 0, -Math.round(Math.cos(d.yaw))); // 카메라가 보는 방향 (축 정렬, 부동소수 오차 제거)
+      const hw = (Math.abs(f.z) * sz.x + Math.abs(f.x) * sz.z) / 2;           // 화면 가로로 보이는 반폭
+      const hd = (Math.abs(f.x) * sz.x + Math.abs(f.z) * sz.z) / 2 - d.inset; // 기준면까지의 반깊이
+      const hh = Math.max(sz.y / 2, d.minHH);
+      // 기본 시야각에서 필요한 거리, 방 안(±LIMIT)을 벗어나지 않게 제한
+      let dmax = Infinity;
+      for (const a of ['x', 'z']) if (f[a] !== 0) dmax = Math.min(dmax, LIMIT - (-f[a]) * c[a] - hd);
+      const d0 = Math.max(hh * MARGIN / t0, hw * MARGIN / (t0 * aspect));
+      const dist = THREE.MathUtils.clamp(d0, 0.7, Math.max(0.7, dmax));
+      // 그 거리에서 높이·너비가 모두 들어오는 시야각 (거리가 모자라면 자동으로 넓어진다)
+      const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(hh * MARGIN / dist, hw * MARGIN / (dist * aspect)))), 35, 100);
+      const pos = new THREE.Vector3(c.x - f.x * (hd + dist), EYE_Y, c.z - f.z * (hd + dist));
+      return { yaw: d.yaw, pos, fov, pitch: Math.atan2(c.y - EYE_Y, dist) };
+    });
+  }
+
+  /** 연속 yaw 에서의 카메라 포즈 (가까운 시점일수록 가중치↑) */
+  poseAt(yaw) {
+    const out = { pos: new THREE.Vector3(), fov: 0, pitch: 0 };
+    let wsum = 0;
+    for (const p of this.poses) {
+      let dy = (yaw - p.yaw) % (Math.PI * 2);
+      if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
+      const w = Math.pow(Math.max(0, Math.cos(dy)), 2);
+      if (w <= 0) continue;
+      out.pos.addScaledVector(p.pos, w); out.fov += p.fov * w; out.pitch += p.pitch * w; wsum += w;
+    }
+    if (wsum > 0) { out.pos.multiplyScalar(1 / wsum); out.fov /= wsum; out.pitch /= wsum; }
+    else { out.pos.copy(EYE); out.fov = 60; }
+    return out;
   }
 
   // ── 입력: 드래그 = 시점, 탭 = 조작 ───────────────────────
@@ -112,11 +160,12 @@ export class UI3D {
         // 손을 떼면 가까운 방향으로 부드럽게 스냅 (빠르게 튕기면 다음 방향)
         const fling = THREE.MathUtils.clamp(p.vx * 0.18, -QUARTER * 0.9, QUARTER * 0.9);
         this.targetYaw = Math.round((this.yaw + fling) / QUARTER) * QUARTER;
+        if (!this.lockPitch) this.targetPitch = 0;
       }
       p = null;
     };
     c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', e => { if (p && p.drag) this.targetYaw = Math.round(this.yaw / QUARTER) * QUARTER; p = null; });
+    c.addEventListener('pointercancel', e => { if (p && p.drag) { this.targetYaw = Math.round(this.yaw / QUARTER) * QUARTER; if (!this.lockPitch) this.targetPitch = 0; } p = null; });
     window.addEventListener('keydown', e => {
       if (e.code === 'Space') { e.preventDefault(); if (this.panelOpen()) return; this.doSpin('button'); }
       if (e.code === 'ArrowLeft') this.turn(1);
@@ -124,7 +173,7 @@ export class UI3D {
     });
   }
 
-  turn(dir) { this.targetYaw = Math.round(this.targetYaw / QUARTER) * QUARTER + dir * QUARTER; this.targetPitch = -0.1; }
+  turn(dir) { this.targetYaw = Math.round(this.targetYaw / QUARTER) * QUARTER + dir * QUARTER; this.targetPitch = 0; }
   facing() { const i = ((Math.round(this.targetYaw / QUARTER) % 4) + 4) % 4; return FACING[i]; }
 
   tap(cx, cy) {
@@ -150,7 +199,7 @@ export class UI3D {
     if (this.busy) return;
     if (s.phase === 'choose') {
       const opts = g.roundOptions();
-      g.chooseRound(opts[uv && uv.x > 0.5 ? 1 : 0].id);
+      g.chooseRound(opts[uv && uv.y < 0.5 ? 1 : 0].id);   // 위 카드 = 첫 옵션
     } else if (s.phase === 'spin' && s.peek) this.say('유리 눈이 본 1열이 화면에 걸려 있다.');
     else if (s.phase === 'shop') this.say('레버를 당기면 다음 라운드. 오른쪽 선반에서 부적을 살 수 있다.');
   }
@@ -362,6 +411,7 @@ export class UI3D {
   async gameOverScene() {
     this.busy = true;
     this.closePanel();
+    this.lockPitch = true;
     this.targetPitch = -1.1;
     this.say('바닥이 열렸다.', 'bad');
     this.room.trapdoor.setOpen(1);
@@ -384,7 +434,7 @@ export class UI3D {
     this.machine.setCharms(s.charms);
     if (!this.busy) {
       if (s.phase === 'choose') this.screen.setMode('choose', g.roundOptions());
-      else if (s.phase === 'shop') this.screen.setMode('shop', [`라운드 ${s.round - 1 || ROUNDS_PER_DEADLINE} 종료`, '레버 → 다음 라운드']);
+      else if (s.phase === 'shop') this.screen.setMode('shop', [`ROUND ${s.round - 1 || ROUNDS_PER_DEADLINE} DONE`, 'PULL LEVER']);
       else if (s.phase === 'phone') this.screen.setMode('phone');
       else if (s.phase === 'gameover') this.screen.setMode('dark');
       else this.screen.setMode('reels');
@@ -392,7 +442,8 @@ export class UI3D {
       if (s.peek) { this.screen.peekCol = true; for (let r = 0; r < ROWS; r++) this.screen.grid[r][0] = s.peek[r][0]; this.screen.dirty = true; }
       else this.screen.peekCol = null;
     }
-    this.room.atm.draw(Math.max(0, s.debt - s.deposited), s.deposited, s.debt, this.roundsLeft(), s.wallet);
+    this.room.atm.draw(Math.max(0, s.debt - s.deposited), s.deposited, s.debt, this.roundsLeft());
+    this.room.atm.setEnabled(s.phase !== 'gameover' && g.depositable() > 0);
     this.room.shelf.render(s, g);
     this.room.table.setCounter(g.roundsDone(), ROUNDS_PER_DEADLINE);
     this.room.phone.setRinging(s.phase === 'phone' && !this.phoneTalk);
@@ -402,17 +453,25 @@ export class UI3D {
     this.updateHint();
   }
 
+  /** 상단 HTML 안내줄 — 3D 오브젝트에는 한글을 쓰지 않고 설명은 전부 여기에 */
   updateHint() {
-    const s = this.game.state;
+    const g = this.game, s = g.state;
     if (!s) return;
-    const hint = {
-      choose: '화면에서 라운드 옵션 탭',
-      spin: '레버나 빨간 버튼 = 스핀',
-      shop: '→ 선반에서 쇼핑 · 레버 = 다음 라운드',
-      phone: '← ← 뒤에서 전화가 울린다',
-      gameover: '',
-    }[s.phase] || '';
-    $('#hint').textContent = `[${this.facing()}] ${hint}`;
+    const face = this.facing();
+    const remain = Math.max(0, s.debt - s.deposited);
+    let t = '';
+    if (face === '슬롯머신') {
+      t = { choose: '화면의 위/아래 카드 중 하나를 탭해서 라운드를 시작', spin: `레버나 빨간 버튼 = 스핀 (남은 스핀 ${s.spinsLeft})`,
+        shop: '라운드 종료 — 레버 = 다음 라운드 · 선반(오른쪽)에서 쇼핑', phone: '전화가 울린다 — 뒤쪽을 봐라' }[s.phase] || '';
+    } else if (face === 'ATM') {
+      t = `ATM — 남은 빚 ${remain}¢ · 기한까지 ${this.roundsLeft()}라운드 · 지갑 ${s.wallet}¢ · +1/+5/+10/ALL 키로 입금`;
+    } else if (face === '선반') {
+      t = s.phase === 'shop' ? `선반 — 부적을 탭해서 구매 · ROLL 쪽지 = 새로고침(${s.freeRefresh ? '무료권 ' + s.freeRefresh : g.refreshPrice() + '¢'}) · 지갑 ${s.wallet}¢`
+        : '선반은 라운드 사이에만 열린다 (CLOSED)';
+    } else {
+      t = s.phase === 'phone' ? '전화가 울린다 — 전화기를 탭해서 받기' : '전화기는 조용하다';
+    }
+    $('#hint').textContent = `[${face}] ${t}`;
   }
 
   // ── 프레임 ──────────────────────────────────────────────
@@ -422,8 +481,11 @@ export class UI3D {
     // 시점 보간
     this.yaw += (this.targetYaw - this.yaw) * Math.min(1, dt * 9);
     this.pitch += (this.targetPitch - this.pitch) * Math.min(1, dt * 6);
-    this.camera.rotation.set(this.pitch, this.yaw, 0);
-    this.camera.position.copy(EYE);
+    const pose = this.poseAt(this.yaw);
+    this.camera.rotation.set(this.pitch + pose.pitch, this.yaw, 0);
+    this.camera.position.copy(pose.pos);
+    this.camera.fov = pose.fov;
+    this.camera.updateProjectionMatrix();     // 시야각·화면 비율 변경 즉시 반영
     if (this.shakeT > 0) {
       this.shakeT -= dt;
       const a = this.shakeAmp * Math.max(0, this.shakeT);
@@ -566,7 +628,7 @@ export class UI3D {
     const b = el('button', 'btn big red', '다시 내려간다');
     b.onclick = () => {
       sc.classList.remove('open');
-      this.fall = null; this.fallY = 0; this.targetPitch = -0.1; this.targetYaw = 0;
+      this.fall = null; this.fallY = 0; this.lockPitch = false; this.targetPitch = 0; this.targetYaw = 0;
       this.camera.rotation.z = 0;
       this.pipeline.uniforms.uFade.value = 0;
       this.room.trapdoor.setOpen(0);
