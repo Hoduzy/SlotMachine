@@ -16,9 +16,9 @@ import { getSymbolIcon, getCharmIcon, ICON_SIZE } from '../icons.js';
 import { mat, ps1ify, screenMat, FLAG_CAP } from './ps1.js';
 import { getTexture, canvasTexture } from './textures.js';
 import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG } from './led.js';
-import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum } from './pixfont.js';
+import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum, textWidth } from './pixfont.js';
 import { makeDisplay } from './display.js';
-import { drawCoin } from '../coin.js';
+import { drawCoin, coinWidth } from '../coin.js';
 
 const CELL = 32, BORDER = 4;                       // 아이콘(32px)이 셀에 1:1 로 들어간다
 export const SCREEN_W = COLS * CELL + BORDER * 2;  // 168
@@ -27,11 +27,11 @@ const GX0 = BORDER, GY0 = BORDER, GX1 = BORDER + COLS * CELL, GY1 = BORDER + ROW
 const CELL_BG = '#0b0706';
 const FRAME_ORANGE = '#ff8a1e';
 const CARD_CREAM = '#cbbf9e', CARD_ORANGE = '#d9822b', CARD_FRAME = '#a85a14', CARD_FRAME_HI = '#ff8a1e';
-const POP_PINK = '#ff3fa0', POP_OUT = '#5a0a14';
+const POP_RED = '#e8231c', POP_OUT = '#ffb02e', WIN_ORANGE = '#ff7a1a', WIN_GLOW = '#c4161c';
 
-// 패턴 종류별 테두리 색: 가로줄 노랑, 세로줄 하늘색, V자·역V자 분홍, 전체 잭팟 흰색
-export const PATTERN_COLORS = { h: '#ffe033', vertical: '#4ac8ff', vshape: '#ff6ac8', jackpot: '#ffffff' };
-export const patternColor = type => (type.startsWith('h') ? PATTERN_COLORS.h : PATTERN_COLORS[type] || PATTERN_COLORS.h);
+// 패턴 종류는 색이 아니라 테두리 두께와 깜빡임 속도로 구분한다 (색은 전부 주황 + 안쪽 빨간 빛)
+export const PATTERN_STYLE = { h3: { t: 2, hz: 2 }, h4: { t: 3, hz: 3 }, h5: { t: 4, hz: 4.5 }, vertical: { t: 2, hz: 6 }, vshape: { t: 3, hz: 8 }, jackpot: { t: 5, hz: 11 } };
+export const patternStyle = type => PATTERN_STYLE[type] || PATTERN_STYLE.h3;
 const SYMBOL_COLOR = { cherry: '#e8222c', lemon: '#ffe22e', bell: '#ffc41c', gem: '#20c8ee', seven: '#ff3a2c', key: '#ffb81c', skull: '#f4f4e6' };
 const MAX_PARTICLES = 400;
 
@@ -128,20 +128,23 @@ class FxLayer {
     if (this.againN > 0) {
       const bx = SCREEN_W / 2 - 11, by = SCREEN_H / 2 - 11;
       x.fillStyle = CELL_BG; x.fillRect(bx, by, 22, 22);
-      frameRect(x, bx, by, 22, 22, 2, POP_PINK);
-      drawText(x, String(this.againN), SCREEN_W / 2, by + 4, 2, POP_PINK, 'center');
+      frameRect(x, bx, by, 22, 22, 2, WIN_ORANGE);
+      drawText(x, String(this.againN), SCREEN_W / 2, by + 4, 2, POP_RED, 'center');
     }
-    // 이번 스핀 최종 합계 (큰 주황 숫자) — 다음 스핀이 시작되면 사라진다
+    // 이번 스핀 최종 합계: 주황 숫자 + 코인 아이콘
     if (this.total) {
-      const s = fitScale(this.total, 140, 4, 2);
-      drawTextOutlined(x, this.total, SCREEN_W / 2, SCREEN_H / 2 - Math.floor(s * 3.5), s, FRAME_ORANGE, '#3a1200', 'center', 2, true);
+      const s = fitScale(this.total, 112, 4, 2), tw = textWidth(this.total, s), cw = coinWidth(7 * s), gap = 2 * s;
+      const x0 = Math.round(SCREEN_W / 2 - (tw + gap + cw) / 2), y0 = SCREEN_H / 2 - Math.floor(s * 3.5);
+      drawTextOutlined(x, this.total, x0, y0, s, FRAME_ORANGE, '#3a1200', 'left', 2, true);
+      drawCoin(x, x0 + tw + gap, y0, 7 * s);
     }
-    // 당첨금 팝업: 분홍 굵은 숫자 + 어두운 빨강 외곽선, 패턴 가운데 칸 위에서 위로 떠오르며 사라진다
+    // 당첨금 팝업: 빨강 글자 + 두꺼운 주황·노랑 외곽선 + 검은 그림자. 패턴 가운데 칸 위에서 위로 떠오르며 사라진다
     for (const p of this.popups) {
       const k = p.t / p.dur;
       x.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
-      const s = fitScale(p.text, 64, 3, 2);
-      drawTextOutlined(x, p.text, Math.round(p.x), Math.round(p.y - 20 * k - s * 3.5), s, POP_PINK, POP_OUT, 'center', 1, true);
+      const s = fitScale(p.text, 64, 3, 2), px = Math.round(p.x), py = Math.round(p.y - 20 * k - s * 3.5);
+      drawTextOutlined(x, p.text, px + 1, py + 3, s, '#000', '#000', 'center', 2, true);       // 그림자
+      drawTextOutlined(x, p.text, px, py, s, POP_RED, POP_OUT, 'center', 2, true);
     }
     x.globalAlpha = 1;
   }
@@ -161,6 +164,7 @@ export class ReelScreen {
     this.grid = [];
     for (let r = 0; r < ROWS; r++) this.grid.push(Array.from({ length: COLS }, () => rand()));
     this.skullHits = null;
+    this.pulse = false; this.chase = 0;
     this.tenseCol = -1;
     this.peekCol = null;    // 유리 눈으로 본 1열
     this.mode = 'reels';    // reels | choose | shop | phone | dark
@@ -170,8 +174,6 @@ export class ReelScreen {
     this.cellBorders = new Map();   // "r,c" -> [색...]
     this.shape = null;              // { canvas, t, dur }
     this.fx = new FxLayer();        // 당첨금 팝업 · 다시! 카운터 · 최종 합계 — 릴 텍스처와 별도의 위 레이어 (칸의 심볼은 절대 바뀌지 않는다)
-    this.particles = [];
-    this.pile = new Float32Array(SCREEN_W);
     this.t = 0;
     this.dirty = true;
   }
@@ -185,7 +187,6 @@ export class ReelScreen {
       c.spinning = true; c.speed = 520 + Math.random() * 80; c.bounce = 0;
     });
     this.clearFx();
-    this.pour();                    // 다음 스핀이 시작되면 쌓인 파티클이 아래로 쏟아지며 사라진다
     this.dirty = true;
   }
   stopColumn(c, symbols, slow = false) {
@@ -198,15 +199,14 @@ export class ReelScreen {
   setSlow(c) { this.cols[c].speed = 150; this.tenseCol = c; }
 
   // ── 당첨 연출 API ────────────────────────────────────────
-  clearFx() { this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; }
+  clearFx() { this.pulse = false; this.chase = 0; this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; }
   clearBorders() { this.cellBorders.clear(); this.shape = null; }
   setAgain(n) { this.fx.setAgain(n); }
   setTotal(n) { this.fx.setTotal(n); }
 
   /** 패턴 테두리: 해당 칸에 그 패턴 색의 테두리를 남긴다 (겹치면 안쪽으로 한 겹씩) */
   addBorder(win) {
-    const col = patternColor(win.type);
-    for (const [r, c] of win.cells) { const k = r + ',' + c; const l = this.cellBorders.get(k) || []; l.push(col); this.cellBorders.set(k, l); }
+    for (const [r, c] of win.cells) { const k = r + ',' + c; const l = this.cellBorders.get(k) || []; l.push(win.type); this.cellBorders.set(k, l); }
     this.dirty = true;
   }
 
@@ -232,7 +232,7 @@ export class ReelScreen {
     }
     const c = document.createElement('canvas'); c.width = W; c.height = SCREEN_H;
     const x = c.getContext('2d');
-    x.fillStyle = 'rgba(255,200,40,0.5)';
+    x.fillStyle = 'rgba(255,122,26,0.5)';
     for (const k of set) x.fillRect(k % W, Math.floor(k / W), 1, 1);
     this.shape = { canvas: c, t: 0, dur };
     this.dirty = true;
@@ -242,43 +242,8 @@ export class ReelScreen {
   /** 당첨금 숫자: 해당 패턴의 가운데 칸(cell = [행, 열]) 위에 떠 있는 별도 레이어로, 0.8초 동안 위로 떠오르며 사라진다 */
   popup(text, cell) { this.fx.popup(text, cell); }
 
-  // ── 파티클 (릴 창 안쪽에서만, 바닥에 쌓임) ─────────────────
-  /** 당첨 하나가 계산될 때: 노란 동전 / 빨간 별 / 작은 심볼 조각 */
-  spawnWin(win, scale = 1) {
-    const n = Math.round((win.type === 'jackpot' ? 22 : 8) * scale);
-    const symCol = SYMBOL_COLOR[win.symbol] || '#ffd23a';
-    for (let i = 0; i < n; i++) {
-      const [r, c] = win.cells[Math.floor(Math.random() * win.cells.length)];
-      const roll = Math.random();
-      const kind = roll < 0.4 ? 'coin' : roll < 0.65 ? 'star' : 'frag';
-      const w = kind === 'coin' ? 5 : kind === 'star' ? 7 : 3 + Math.floor(Math.random() * 3);
-      this.particles.push({
-        kind, w, h: kind === 'frag' ? 3 + Math.floor(Math.random() * 3) : w,
-        x: GX0 + c * CELL + 6 + Math.random() * 20, y: GY0 + r * CELL + 6 + Math.random() * 10,
-        vx: (Math.random() - 0.5) * 70, vy: -20 + Math.random() * 40,
-        color: symCol, settled: false, pour: false,
-      });
-    }
-    if (this.particles.length > MAX_PARTICLES) { this.particles.splice(0, this.particles.length - MAX_PARTICLES); this.rebuildPile(); }
-    this.dirty = true;
-  }
-  pour() {
-    this.pile.fill(0);
-    for (const p of this.particles) { p.settled = false; p.pour = true; p.vy = 20 + Math.random() * 60; p.vx = (Math.random() - 0.5) * 24; }
-  }
-  clearParticles() { this.particles.length = 0; this.pile.fill(0); }
-  _base(p) { const x0 = Math.max(GX0, Math.min(GX1 - p.w, Math.round(p.x - p.w / 2))); let b = 0; for (let i = x0; i < x0 + p.w; i++) b = Math.max(b, this.pile[i]); return [x0, b]; }
-  _land(p) {
-    const [x0, base] = this._base(p);
-    if (base + p.h > (GY1 - GY0) - 2) return false;                         // 창이 꽉 참 → 더 못 쌓음
-    p.x = x0 + p.w / 2; p.y = GY1 - base - p.h / 2; p.settled = true; p.vx = p.vy = 0;
-    for (let i = x0; i < x0 + p.w; i++) this.pile[i] = base + p.h * 0.75;
-    return true;
-  }
-  rebuildPile() {
-    this.pile.fill(0);
-    this.particles = this.particles.filter(p => !p.settled || this._land(p));
-  }
+  /** 칸(행,열) 중심의 월드 좌표 — 파티클이 그 칸에서 튀어나오게 */
+  cellCanvasPos(r, c) { return [GX0 + c * CELL + CELL / 2, GY0 + r * CELL + CELL / 2]; }
 
   update(dt) {
     this.t += dt;
@@ -291,29 +256,10 @@ export class ReelScreen {
       } else if (col.bounce > 0.3) { col.bounce *= Math.pow(0.002, dt); any = true; }
       else col.bounce = 0;
     }
-    // 파티클 물리
-    if (this.particles.length) {
-      any = true;
-      const keep = [];
-      for (const p of this.particles) {
-        if (!p.settled) {
-          p.vy += 240 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-          if (p.x < GX0 + p.w / 2) { p.x = GX0 + p.w / 2; p.vx = Math.abs(p.vx) * 0.5; }              // 릴 창 밖으로는 못 나감
-          if (p.x > GX1 - p.w / 2) { p.x = GX1 - p.w / 2; p.vx = -Math.abs(p.vx) * 0.5; }
-          if (p.y < GY0 + p.h / 2) { p.y = GY0 + p.h / 2; p.vy = Math.abs(p.vy) * 0.3; }
-          if (!p.pour) {
-            const [, base] = this._base(p);
-            if (p.y + p.h / 2 >= GY1 - base) { if (!this._land(p)) continue; }
-          } else if (p.y > GY1 + 8) continue;
-        }
-        keep.push(p);
-      }
-      this.particles = keep;
-    }
     if (this.shape) { this.shape.t += dt; if (this.shape.t >= this.shape.dur) this.shape = null; any = true; }
     this.fx.update(dt);
     this.fx.visible = this.mode === 'reels';
-    if (any || this.skullHits || this.tenseCol >= 0 || this.mode !== 'reels' || this.peekCol || this.cellBorders.size) this.dirty = true;
+    if (any || this.skullHits || this.tenseCol >= 0 || this.mode !== 'reels' || this.peekCol || this.cellBorders.size || this.chase > 0) this.dirty = true;
     if (this.dirty) { this.draw(); this.texture.needsUpdate = true; this.dirty = false; }
   }
 
@@ -346,27 +292,34 @@ export class ReelScreen {
         for (let y = GY0; y < GY0 + H; y += 4) x.fillRect(cx, y, CELL, 1);   // 모션 줄
       } else {
         const b = Math.round(col.bounce * Math.sin(this.t * 40));
-        for (let r = 0; r < ROWS; r++) x.drawImage(getSymbolIcon(this.grid[r][c]), cx, GY0 + r * CELL + b);
+        for (let r = 0; r < ROWS; r++) {
+          const img = getSymbolIcon(this.grid[r][c]);
+          if (this.pulse && this.cellBorders.has(r + ',' + c)) {                    // 1단계: 당첨 칸이 두근거리듯 커졌다 작아짐 (심볼은 그대로, 크기만)
+            const sc = 1 + 0.14 * Math.max(0, Math.sin(this.t * 11)), d = CELL * sc;
+            x.drawImage(img, cx - (d - CELL) / 2, GY0 + r * CELL + b - (d - CELL) / 2, d, d);
+          } else x.drawImage(img, cx, GY0 + r * CELL + b);
+        }
       }
       x.restore();
       for (let r = 0; r < ROWS; r++) if (this.skullHits && this.skullHits.has(r + ',' + c) && blink) frameRect(x, cx, GY0 + r * CELL, CELL, CELL, 3, '#ff2a1a');
       if (this.tenseCol === c && blink) frameRect(x, cx, GY0, CELL, H, 2, '#ff2a1a');
       if (c === 0 && this.peekCol && !col.spinning) frameRect(x, cx, GY0, CELL, H, 2, '#5ad0b8');
     }
-    // 쌓이는 파티클 (릴 창 안쪽으로 잘라서 그린다)
-    x.save();
-    x.beginPath(); x.rect(GX0, GY0, COLS * CELL, H); x.clip();
-    const sp = particleSprites();
-    for (const p of this.particles) {
-      if (p.kind === 'frag') { x.fillStyle = p.color; x.fillRect(Math.round(p.x - p.w / 2), Math.round(p.y - p.h / 2), p.w, p.h); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(Math.round(p.x - p.w / 2), Math.round(p.y + p.h / 2) - 1, p.w, 1); }
-      else x.drawImage(sp[p.kind], Math.round(p.x - p.w / 2), Math.round(p.y - p.h / 2));
-    }
-    x.restore();
-    // 패턴 테두리 (패턴 색, 겹치면 안쪽으로)
-    for (const [k, cols] of this.cellBorders) {
+    // 패턴 테두리: 주황 + 칸 안쪽 가장자리의 빨간 은은한 빛. 종류별 두께·깜빡임 속도가 다르다 (겹치면 안쪽으로)
+    for (const [k, types] of this.cellBorders) {
       const [r, c] = k.split(',').map(Number);
-      // 첫 테두리 3px, 겹치는 패턴은 안쪽으로 2px 씩 (최대 4겹) — 심볼이 가려지지 않게
-      cols.slice(0, 4).forEach((col, i) => { const o = i === 0 ? 0 : 3 + (i - 1) * 2, t = i === 0 ? 3 : 2; frameRect(x, GX0 + c * CELL + o, GY0 + r * CELL + o, CELL - o * 2, CELL - o * 2, t, col); });
+      let o = 0;
+      types.slice(0, 3).forEach(type => {
+        const st = patternStyle(type);
+        const on = Math.sin(this.t * st.hz * Math.PI * 2) > -0.35;
+        const X = GX0 + c * CELL + o, Y = GY0 + r * CELL + o, S = CELL - o * 2;
+        if (on) {
+          frameRect(x, X, Y, S, S, st.t, WIN_ORANGE);
+          x.globalAlpha = 0.55; frameRect(x, X + st.t, Y + st.t, S - st.t * 2, S - st.t * 2, 2, WIN_GLOW);
+          x.globalAlpha = 0.25; frameRect(x, X + st.t + 2, Y + st.t + 2, S - st.t * 2 - 4, S - st.t * 2 - 4, 1, WIN_GLOW); x.globalAlpha = 1;
+        }
+        o += st.t + 1;
+      });
     }
     // 패턴 모양 (반투명 금색, 0.4초)
     if (this.shape) {
@@ -393,6 +346,15 @@ export class ReelScreen {
     const x = this.ctx;
     frameRect(x, 0, 0, SCREEN_W, SCREEN_H, BORDER, FRAME_ORANGE);
     frameRect(x, 0, 0, SCREEN_W, SCREEN_H, 1, '#c4600e');
+    if (this.chase > 0 && this.mode === 'reels') {                                  // 2단계~: 테두리를 따라 도는 작은 전구들 (체이스 라이트)
+      const pts = [];
+      for (let px = 6; px < SCREEN_W - 6; px += 6) { pts.push([px, 1]); }
+      for (let py = 6; py < SCREEN_H - 6; py += 6) { pts.push([SCREEN_W - 3, py]); }
+      for (let px = SCREEN_W - 6; px > 6; px -= 6) { pts.push([px, SCREEN_H - 3]); }
+      for (let py = SCREEN_H - 6; py > 6; py -= 6) { pts.push([1, py]); }
+      const head = Math.floor(this.t * this.chase);
+      pts.forEach(([px, py], i) => { const lit = (((i - head) % 4) + 4) % 4 === 0; x.fillStyle = lit ? '#fff4b8' : '#7a2c08'; x.fillRect(px - 1, py, lit ? 3 : 2, lit ? 3 : 2); });
+    }
   }
 
   drawOverlay(lines) {
@@ -425,7 +387,7 @@ const numWidth = str => [...str].reduce((a, ch) => a + (ch === '.' ? 3 : 10) + 3
 class MachineLED {
   constructor() {
     this.d = makeDisplay(LED_W, LED_H, 0.76, 0.76 * LED_H / LED_W);
-    this.spins = 0; this.pct = 0; this.total = null; this.totalT = 0; this.crazy = 0; this.t = 0; this.test = false;
+    this.spins = 0; this.pct = 0; this.total = null; this.totalT = 0; this.crazy = 0; this.t = 0; this.test = false; this.blink = 0;
     this.draw();
   }
   /** 전원: 꺼지면 발광 획을 숨김 */
@@ -441,12 +403,13 @@ class MachineLED {
     this.t += dt;
     if (this.totalT > 0) { this.totalT -= dt; if (this.totalT <= 0) { this.total = null; this.draw(); } }
     if (this.crazy > 0) { this.crazy -= dt; this.draw(); }
+    if (this.blink > 0) { this.blink -= dt; this.draw(); if (this.blink <= 0) this.draw(); }      // 1단계: LED 숫자 깜빡임
   }
   draw() {
     const { bg, fg } = this.d;
     this.d.clear(LED_BG);
     const r = () => String(Math.floor(Math.random() * 10));
-    const crazy = this.crazy > 0, blank = crazy && Math.floor(this.t * 14) % 2 === 0;
+    const crazy = this.crazy > 0, blank = (crazy && Math.floor(this.t * 14) % 2 === 0) || (this.blink > 0 && Math.floor(this.t * 8) % 2 === 0);
     if (this.test) {                                           // 부팅: "8888888"
       drawSegTextLayers(bg.ctx, fg.ctx, '88', 6, 4, 12, 20, 3, 3);
       drawSegTextLayers(bg.ctx, fg.ctx, '88888', 44, 4, 12, 20, 3, 3);
@@ -497,9 +460,9 @@ export function buildSlotMachine() {
   const g = new THREE.Group();
   g.name = 'slotmachine';
   const targets = [];
-  const cab = mat({ map: getTexture('metal_dark', [2, 2]), color: 0x4a4844 });
-  const cabSide = mat({ map: getTexture('metal_rust', [1, 2]), color: 0x6a5a50 });
-  const trim = mat({ map: getTexture('metal_rust'), color: 0x9a7a60 });
+  const cab = mat({ map: getTexture('metal_dark', [2, 2]), color: 0x4a4844, stage: true });
+  const cabSide = mat({ map: getTexture('metal_rust', [1, 2]), color: 0x6a5a50, stage: true });
+  const trim = mat({ map: getTexture('metal_rust'), color: 0x9a7a60, stage: true });
   const black = mat({ color: 0x0c0c0b });
   const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
   const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -663,15 +626,25 @@ export function buildSlotMachine() {
   }
   const setScreenGain = v => { scr.material.uniforms.uGain.value = v; };
 
-  const cabBase = cab.color.clone(), sideBase = cabSide.color.clone(), YEL = new THREE.Color(0xe8b818);
-  /** t: 0..1 — 기계 앞판이 노랗게 물든 정도 */
+  const cabBase = cab.color.clone(), sideBase = cabSide.color.clone(), trimBase = trim.color.clone(), YEL = new THREE.Color(0xffc21a);
+  /** t: 0..1 — 기계 앞판이 샛노란 주황(#ffc21a)으로 빛나는 정도. 0.5 이상이면 팔레트·디더링을 끄고 쨍하게(setStageBypass) */
   function setStage(t) {
-    cab.color.copy(cabBase).lerp(YEL, t * 0.8); cab.emissive.copy(YEL).multiplyScalar(0.2 * t);
-    cabSide.color.copy(sideBase).lerp(YEL, t * 0.5);
+    const flat = t > 0.35;                                  // 어두운 금속 텍스처가 색을 죽이므로 켜질 땐 텍스처를 빼고 단색 발광
+    for (const [mt, base, k] of [[cab, cabBase, 1], [cabSide, sideBase, 0.95], [trim, trimBase, 0.95]]) {
+      if (mt.userData.map0 === undefined) mt.userData.map0 = mt.map;
+      const want = flat ? null : mt.userData.map0;
+      if (mt.map !== want) { mt.map = want; mt.needsUpdate = true; }
+      mt.color.copy(base).lerp(YEL, Math.min(1, t * k * 1.1)); mt.emissive.copy(YEL).multiplyScalar(0.85 * t);
+    }
+  }
+  /** 칸(행,열) 중심의 월드 좌표 */
+  function cellWorld(r, c) {
+    const [px, py] = screen.cellCanvasPos(r, c);
+    return g.localToWorld(new THREE.Vector3((px / SCREEN_W - 0.5) * sw, 1.25 + (0.5 - py / SCREEN_H) * sh, 0.16));
   }
 
   return {
-    group: g, targets, screen, led, glow, setCharms, spawnCoins, update, setStage, setContinue, setScreenGain,
+    group: g, targets, screen, led, glow, setCharms, spawnCoins, update, setStage, setContinue, setScreenGain, cellWorld,
     pullLever() { lever.pulling = 0.14; lever.vel = 0; },
     pressButton() { pressT = 0.15; },
     plaques,

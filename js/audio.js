@@ -42,6 +42,7 @@ function tone(freq, { dur = 0.12, type = 'square', vol = 0.18, delay = 0, slide 
 }
 
 // 합성 버전 (파일이 없을 때)
+const clinkT = [];
 const SYNTH = {
   pattern: ({ step = 0 }) => { const f = hz(stepToSemitone(step)) * 2; tone(f, { dur: 0.14, vol: 0.2 }); tone(f * 2, { dur: 0.08, type: 'triangle', vol: 0.08, delay: 0.02 }); },
   coin:    ({ step = 0 }) => { const f = 1200 + step * 90; tone(f, { dur: 0.06, type: 'square', vol: 0.08 }); tone(f * 1.5, { dur: 0.1, type: 'square', vol: 0.08, delay: 0.05 }); },
@@ -69,6 +70,12 @@ const SYNTH = {
     for (let i = 0; i < 3; i++) { tone(480, { dur: 0.25, type: 'sine', vol: 0.1, delay: 0.5 + i * 0.5 }); tone(620, { dur: 0.25, type: 'sine', vol: 0.1, delay: 0.5 + i * 0.5 }); }
   },
   beep:    () => { tone(1000, { dur: 0.9, type: 'square', vol: 0.16 }); },                                              // "삐——"
+  clink:   () => {                                   // 짤랑 — 초당 최대 15번, 음높이 랜덤
+    const now = performance.now(); while (clinkT.length && now - clinkT[0] > 1000) clinkT.shift();
+    if (clinkT.length >= 15) return; clinkT.push(now);
+    const f = 1500 + Math.random() * 1300; tone(f, { dur: 0.07, type: 'square', vol: 0.05 }); tone(f * 1.5, { dur: 0.1, type: 'triangle', vol: 0.05, delay: 0.03 });
+  },
+  tick2:   ({ step = 0 }) => { tone(500 + step * 70, { dur: 0.035, type: 'square', vol: 0.09 }); },        // 카운트업 틱: 점점 높아짐
   whoosh:  () => { tone(500, { dur: 0.35, type: 'sawtooth', vol: 0.05, slide: 0.2 }); },
 };
 

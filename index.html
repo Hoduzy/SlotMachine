@@ -88,11 +88,23 @@
   /* 연출 오버레이: 분홍 글씨 + 빨강 외곽선 */
   #stars { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; image-rendering: pixelated; z-index: 4; }
   /* 글씨 모양을 따라가는 외곽선(0 blur 그림자 8방향)과 좁은 글로우만. 배경 사각형 발광·stroke/paint-order 는 쓰지 않는다 */
-  .pinktext { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); color: #ff3fa0; font-weight: 900; white-space: nowrap; text-align: center;
-    pointer-events: none; opacity: 0; z-index: 6; letter-spacing: 1px; background: none; font-size: 56px;
-    text-shadow: -.05em 0 0 #b8101e, .05em 0 0 #b8101e, 0 -.05em 0 #b8101e, 0 .05em 0 #b8101e, -.04em -.04em 0 #b8101e, .04em -.04em 0 #b8101e, -.04em .04em 0 #b8101e, .04em .04em 0 #b8101e, 0 0 .1em rgba(255,63,160,.55); }
-  .pinktext.show { opacity: 1; animation: pop .38s cubic-bezier(.2,1.7,.4,1); }
-  #againtext.show { animation: pop .3s cubic-bezier(.2,1.7,.4,1), shake .75s linear; }
+  .pinktext { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); color: #e8231c; white-space: nowrap; text-align: center; background: none;
+    font-family: "Arial Rounded MT Bold", "Hiragino Maru Gothic ProN", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; font-weight: 900; letter-spacing: 1px; font-size: 56px;
+    pointer-events: none; opacity: 0; z-index: 6;
+    text-shadow: -.06em 0 0 #ffb02e, .06em 0 0 #ffb02e, 0 -.06em 0 #ffb02e, 0 .06em 0 #ffb02e, -.045em -.045em 0 #ffb02e, .045em -.045em 0 #ffb02e, -.045em .045em 0 #ffb02e, .045em .045em 0 #ffb02e, .02em .12em 0 #000, .04em .16em .02em #000; }
+  .pinktext span { display: inline-block; position: relative; }
+  .pinktext.show { opacity: 1; animation: pop .38s cubic-bezier(.2,1.7,.4,1), wob .2s steps(2) .38s infinite; }
+  @keyframes wob { from { transform: translate(-50%, -50%) rotate(-.8deg); } to { transform: translate(-50%, -50%) rotate(.8deg); } }
+  .pinktext.flash span { animation: cflash .14s steps(2) infinite; }
+  @keyframes cflash { 0% { color: #e8231c; } 50% { color: #ffe21a; } }
+  .pinktext.wave span { animation: wave .6s ease-in-out infinite; animation-delay: calc(var(--i) * .07s); }
+  .pinktext.flash.wave span { animation: wave .6s ease-in-out infinite, cflash .14s steps(2) infinite; animation-delay: calc(var(--i) * .07s), 0s; }
+  @keyframes wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.28em); } }
+  /* 빛줄기: 글자 모양 안에서만 훑고 지나간다 (background-clip:text — 사각형 발광 없음) */
+  .pinktext.shine span::after { content: attr(data-c); position: absolute; left: 0; top: 0; color: transparent; text-shadow: none; pointer-events: none;
+    background: linear-gradient(100deg, transparent 38%, rgba(255,255,255,.95) 50%, transparent 62%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text;
+    animation: shine 1s linear infinite; animation-delay: calc(var(--i) * .09s); }
+  @keyframes shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
   @keyframes pop { from { transform: translate(-50%, -50%) scale(.35); } to { transform: translate(-50%, -50%) scale(1); } }
   @keyframes shake { 20% { margin-left: -8px; } 40% { margin-left: 8px; } 60% { margin-left: -5px; } 80% { margin-left: 5px; } }
   #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }

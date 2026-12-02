@@ -28,7 +28,10 @@ export const EXPOSURE = 0.85;       // 전체 노출 (일반 픽셀)
 const snap = { value: new THREE.Vector2(240, 180) };
 
 /** 기존 머티리얼에 정점 스내핑(폴리곤 떨림) 주입 */
-export function ps1ify(material, flag = 1, noSnap = false) {
+export const STAGE_BYPASS = { value: 0 };           // 연출 2단계~: stage 머티리얼(슬롯머신 앞판)이 팔레트·디더링을 건너뛴다
+export const setStageBypass = v => { STAGE_BYPASS.value = v ? 1 : 0; };
+
+export function ps1ify(material, flag = 1, noSnap = false, stage = false) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uSnap = snap;
     if (!noSnap) shader.vertexShader = 'uniform vec2 uSnap;\n' + shader.vertexShader.replace(
@@ -42,10 +45,11 @@ export function ps1ify(material, flag = 1, noSnap = false) {
         gl_Position = sp;
       }`);
     // 알파 마커 기록 (flag != 1 이면 불투명 픽셀의 알파를 마커 값으로 덮어씀)
-    if (flag !== 1) shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${flag.toFixed(2)};`);
+    if (stage) shader.uniforms.uStageBypass = STAGE_BYPASS;
+    if (flag !== 1 || stage) shader.fragmentShader = (stage ? 'uniform float uStageBypass;\n' : '') + shader.fragmentShader.replace(
+      '#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${stage ? 'uStageBypass > 0.5 ? 0.0 : ' : ''}${flag.toFixed(2)};`);
   };
-  material.customProgramCacheKey = () => 'ps1-' + material.type + '-' + flag + (noSnap ? '-ns' : '');
+  material.customProgramCacheKey = () => 'ps1-' + material.type + '-' + flag + (noSnap ? '-ns' : '') + (stage ? '-st' : '');
   return material;
 }
 
@@ -62,7 +66,7 @@ export function mat(o = {}) {
   const m = o.basic ? new THREE.MeshBasicMaterial(opts)
     : new THREE.MeshLambertMaterial({ ...opts, emissive: o.emissive ?? 0x000000, emissiveMap: o.emissiveMap || null });
   if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
-  return ps1ify(m, o.flag ?? 1, !!o.noSnap);
+  return ps1ify(m, o.flag ?? 1, !!o.noSnap, !!o.stage);
 }
 
 // ── 글자 획 머티리얼 (screenMat) ─────────────────────────────
@@ -267,6 +271,7 @@ export class PS1Pipeline {
     this.uniforms.uRes.value.set(lw, lh);
     snap.value.set(lw / 2, lh / 2);
     this.lowW = lw; this.lowH = lh;
+    if (this.overlay) this.overlay.resize(w, h, lw);
   }
 
   /** 외곽선을 그릴 메시 목록 (레이어 1 로 마스크 패스에 포함시킨다) */
@@ -299,5 +304,8 @@ export class PS1Pipeline {
     r.render(scene, camera);
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);
+    if (this.overlay) {                              // 후처리 뒤 맨 앞 레이어 (팔레트·디더링 없음)
+      const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(this.overlay.scene, this.overlay.cam); r.autoClear = ac;
+    }
   }
 }

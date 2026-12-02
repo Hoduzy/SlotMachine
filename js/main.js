@@ -6,7 +6,8 @@ import { simulate } from './sim.js';
 
 const game = new Game({ storage: Storage });
 window.game = game; // 콘솔 디버그용
-window.simulate = simulate; // 개발용: simulate() → 첫 기한 통과율 1만 판 시뮬레이션 (콘솔 표로 출력)
+window.simulate = simulate;
+window.forceStage = n => window.ui && window.ui.forceStage(n);   // 개발용: 당첨 연출 단계 강제 발동 (0~5) // 개발용: simulate() → 첫 기한 통과율 1만 판 시뮬레이션 (콘솔 표로 출력)
 
 try {
   const ui = new UI3D(game, Storage);

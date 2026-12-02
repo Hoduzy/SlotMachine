@@ -69,3 +69,9 @@
 - 텍스처 팩의 Brick/Stone 대부분, 철망·격자 계열 — 제외
 - `.url` 바로가기, `FBX/`, `OBJ/`(+`.mtl`) 폴더 — GLB로 충분해서 제외
 - 실행 파일·엔진 프로젝트·데모 파일은 두 팩에 없었다
+
+---
+
+## 동전 스프라이트 (사용자 제공)
+- `sprites/coin.png` (16x20), `sprites/coin_spin.png` (68x20, 17px 4프레임): 사용자가 올린 `IMG_1308.png`, `IMG_1313.png`를 `tools/make_coin_sprites.py`로 박스 축소·5색 팔레트·이진 알파 변환한 것.
+- 원본은 `originals/coin_still_original.png`, `originals/coin_spin_original.png`로 보관.

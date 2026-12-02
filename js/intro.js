@@ -104,7 +104,7 @@ export class Director {
     this.power(false);
     this.room.hatch.setOpen(0);
     this.room.phone.setRinging(false);
-    ui.screen.clearFx(); ui.screen.clearParticles();
+    ui.screen.clearFx(); ui.particles.clear();
     ui.screen.setMode('title');
     ui.machine.setScreenGain(0.72);                 // 희미하게
     ui.machine.setContinue(hasSave);
