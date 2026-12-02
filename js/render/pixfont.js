@@ -68,7 +68,7 @@ export function textWidth(str, s = 1) {
 
 /** 정수 배율 s 로 텍스트 그리기. 글자 높이 = 7*s px. align: left | center | right (x 기준) */
 export function drawText(ctx, str, x, y, s = 2, color = '#f2e6c8', align = 'left') {
-  str = String(str).toUpperCase().replace('×', 'X');
+  str = String(str).toUpperCase().replace('×', 'x');   // × 는 작은 곱셈 글리프
   const w = textWidth(str, s);
   let px = Math.round(x) - (align === 'center' ? Math.floor(w / 2) : align === 'right' ? w : 0);
   const py = Math.round(y);

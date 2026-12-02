@@ -28,10 +28,10 @@ export const EXPOSURE = 0.85;       // 전체 노출 (일반 픽셀)
 const snap = { value: new THREE.Vector2(240, 180) };
 
 /** 기존 머티리얼에 정점 스내핑(폴리곤 떨림) 주입 */
-export function ps1ify(material, flag = 1) {
+export function ps1ify(material, flag = 1, noSnap = false) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uSnap = snap;
-    shader.vertexShader = 'uniform vec2 uSnap;\n' + shader.vertexShader.replace(
+    if (!noSnap) shader.vertexShader = 'uniform vec2 uSnap;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       `#include <project_vertex>
       {
@@ -45,7 +45,7 @@ export function ps1ify(material, flag = 1) {
     if (flag !== 1) shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${flag.toFixed(2)};`);
   };
-  material.customProgramCacheKey = () => 'ps1-' + material.type + '-' + flag;
+  material.customProgramCacheKey = () => 'ps1-' + material.type + '-' + flag + (noSnap ? '-ns' : '');
   return material;
 }
 
@@ -62,7 +62,7 @@ export function mat(o = {}) {
   const m = o.basic ? new THREE.MeshBasicMaterial(opts)
     : new THREE.MeshLambertMaterial({ ...opts, emissive: o.emissive ?? 0x000000, emissiveMap: o.emissiveMap || null });
   if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
-  return ps1ify(m, o.flag ?? 1);
+  return ps1ify(m, o.flag ?? 1, !!o.noSnap);
 }
 
 // ── 글자 획 머티리얼 (screenMat) ─────────────────────────────
@@ -95,9 +95,9 @@ void main() {
  * @param cut   true 면 투명 픽셀 버림 (아이콘용)
  * @param gain  밝기 배수
  */
-export function screenMat(map, { cut = false, gain = 1, side = THREE.FrontSide } = {}) {
+export function screenMat(map, { cut = false, gain = 1, side = THREE.FrontSide, snapOff = false } = {}) {
   const m = new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, uSnap: snap, uGain: { value: gain }, uCut: { value: cut ? 1 : 0 } },
+    uniforms: { map: { value: map }, uSnap: snapOff ? { value: new THREE.Vector2(16384, 16384) } : snap, uGain: { value: gain }, uCut: { value: cut ? 1 : 0 } },
     vertexShader: SCREEN_VERT,
     fragmentShader: SCREEN_FRAG,
     blending: THREE.NoBlending,

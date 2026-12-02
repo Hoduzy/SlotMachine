@@ -6,26 +6,26 @@
 export const ROWS = 3;
 export const COLS = 5;
 
-// 심볼: 기본 가치 / 출현 가중치
+// 심볼: 기본 가치 / 출현 가중치  (지급표 벽 종이는 이 표에서 자동으로 그려진다)
 export const SYMBOLS = {
-  cherry: { name: '체리', value: 2, weight: 22 },
-  lemon:  { name: '레몬', value: 2, weight: 22 },
-  bell:   { name: '종',   value: 3, weight: 18 },
-  gem:    { name: '보석', value: 5, weight: 13 },
-  seven:  { name: '세븐', value: 7, weight: 8 },
-  key:    { name: '열쇠', value: 4, weight: 12 },
-  skull:  { name: '해골', value: 0, weight: 5 },
+  cherry: { name: '체리', value: 2, weight: 30 },
+  lemon:  { name: '레몬', value: 3, weight: 26 },
+  bell:   { name: '종',   value: 4, weight: 17 },
+  gem:    { name: '보석', value: 6, weight: 10 },
+  seven:  { name: '세븐', value: 10, weight: 6 },
+  key:    { name: '열쇠', value: 5, weight: 8 },
+  skull:  { name: '해골', value: 0, weight: 3 },
 };
 export const SYMBOL_IDS = Object.keys(SYMBOLS);
 
 // 패턴 기본 배수
 export const PATTERN_MULT = {
-  h3: 1,        // 가로 왼쪽부터 3연속
-  h4: 2,        // 4연속
-  h5: 4,        // 5연속
+  h3: 1,        // 가로: 한 줄 안에서 어디든 같은 심볼 3연속
+  h4: 3,        // 4연속
+  h5: 6,        // 5연속
   vertical: 2,  // 세로 한 열 3개
-  vshape: 5,    // V / 역V
-  jackpot: 20,  // 15칸 전부
+  vshape: 6,    // V / 역V
+  jackpot: 30,  // 15칸 전부
 };
 
 // V자: 위 왼끝 → 가운데 아래 → 위 오른끝  /  역V자는 그 반대
@@ -45,7 +45,7 @@ export const ROUND_OPTIONS = [
 ];
 
 // 기한별 빚
-export const BASE_DEBTS = [50, 150, 400, 1000, 2500];
+export const BASE_DEBTS = [50, 120, 300, 800, 2000];
 export const DEBT_GROWTH = 2.5;
 export function baseDebt(index) {
   if (index < BASE_DEBTS.length) return BASE_DEBTS[index];

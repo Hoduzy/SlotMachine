@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, defaultMods, anticipation, buildWeights, rollGrid, skullChance } from '../js/slot.js';
-import { baseDebt } from '../js/config.js';
+import { baseDebt, SYMBOLS } from '../js/config.js';
 import { Game } from '../js/game.js';
 
 const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
@@ -10,51 +10,72 @@ const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
 const AB = { C: 'cherry', L: 'lemon', B: 'bell', G: 'gem', 7: 'seven', K: 'key', X: 'skull' };
 const grid = s => G(s).map(r => r.map(c => AB[c]));
 
-test('가로 3/4/5연속', () => {
+test('가로 3/4/5연속 (×1 / ×3 / ×6)', () => {
   const r = evaluate(grid(`
     C C C L B
     7 7 7 7 L
     G G G G G`));
   const names = r.wins.map(w => [w.type, w.amount]);
-  assert.deepEqual(names, [['h3', 2], ['h4', 14], ['h5', 20]]);
-  assert.equal(r.gross, 36);
+  assert.deepEqual(names, [['h3', 2], ['h4', 30], ['h5', 36]]);
+  assert.equal(r.gross, 68);
 });
 
-test('왼쪽부터가 아니면 무효', () => {
+test('가로: 한 줄 안에서 어디서든 연속이면 인정 (왼쪽 시작 아니어도)', () => {
   const r = evaluate(grid(`
     L C C C C
-    B L B L B
+    B L L L B
+    K K L L K`));
+  assert.deepEqual(r.wins.map(w => [w.type, w.symbol, w.amount, w.cells.map(c => c[1]).join('')]),
+    [['h4', 'cherry', 6, '1234'], ['h3', 'lemon', 3, '123']]);
+  // 오른쪽 끝 3연속, 가운데 3연속
+  const e = evaluate(grid(`
+    B L K K K
+    C B C C C
     L B L B L`));
-  assert.equal(r.wins.length, 0);
+  assert.deepEqual(e.wins.map(w => [w.symbol, w.cells.map(c => c[1]).join('')]), [['key', '234'], ['cherry', '234']]);
 });
 
-test('세로 ×2, V ×5, 역V ×5', () => {
+test('가로: 해골은 연속이어도 패턴이 아님, 한 줄의 서로 다른 구간은 각각 계산', () => {
+  const r = evaluate(grid(`
+    X X X C C
+    C C C L L
+    L B L B L`));
+  assert.equal(r.wins.length, 1);
+  assert.equal(r.wins[0].symbol, 'cherry');
+  // 5칸 줄에는 3칸 이상 구간이 두 개 들어갈 수 없지만, 구간 분리 자체는 격자 폭과 무관하게 동작해야 한다.
+  assert.equal(evaluate(grid(`
+    C C C B B
+    L B L B L
+    B L B L B`)).wins.length, 1);
+});
+
+test('세로 ×2, V ×6, 역V ×6', () => {
   const v = evaluate(grid(`
     7 L B L 7
     C 7 L 7 B
     L B 7 C L`));
-  assert.deepEqual(v.wins.map(w => [w.type, w.name, w.amount]), [['vshape', 'V자', 35]]);
+  assert.deepEqual(v.wins.map(w => [w.type, w.name, w.amount]), [['vshape', 'V자', 60]]);
   const iv = evaluate(grid(`
     L B G C L
     C G L G B
     G L B L G`));
-  assert.deepEqual(iv.wins.map(w => [w.name, w.amount]), [['역V자', 25]]);
+  assert.deepEqual(iv.wins.map(w => [w.name, w.amount]), [['역V자', 36]]);
   const col = evaluate(grid(`
     K L B C L
     K C L B B
     K B C L L`));
-  assert.deepEqual(col.wins.map(w => [w.type, w.amount]), [['vertical', 8]]);
+  assert.deepEqual(col.wins.map(w => [w.type, w.amount]), [['vertical', 10]]);
   assert.equal(col.keyWin, true);
 });
 
-test('잭팟: 15칸 + 다른 패턴 모두 합산', () => {
+test('잭팟 ×30: 15칸 + 다른 패턴 모두 합산', () => {
   const r = evaluate(grid(`
     B B B B B
     B B B B B
     B B B B B`));
-  // 가로5 ×3줄(4) + 세로 ×5열(2) + V/역V(5×2) + 잭팟(20) = 12+10+10+20 = 52배 × 3
+  // 가로5 ×6 ×3줄(18) + 세로 ×2 ×5열(10) + V/역V(6×2=12) + 잭팟(30) = 70배 × 종 4
   assert.equal(r.jackpot, true);
-  assert.equal(r.gross, 3 * (4 * 3 + 2 * 5 + 5 * 2 + 20));
+  assert.equal(r.gross, 4 * (6 * 3 + 2 * 5 + 6 * 2 + 30));
 });
 
 test('해골 3개: 무효 / 5개: 절반 / 해골은 패턴 아님', () => {
@@ -68,25 +89,34 @@ test('해골 3개: 무효 / 5개: 절반 / 해골은 패턴 아님', () => {
   assert.equal(r.wins.length, 1); // 체리 3연속만
 });
 
-test('기한별 빚', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(baseDebt), [50, 150, 400, 1000, 2500, 6250, 15625]);
+test('기한별 빚: 50, 120, 300, 800, 2000, 이후 2.5배', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(baseDebt), [50, 120, 300, 800, 2000, 5000, 12500]);
 });
 
-test('anticipation', () => {
+test('심볼 가치 / 가중치 표', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(SYMBOLS).map(([k, v]) => [k, [v.value, v.weight]])),
+    { cherry: [2, 30], lemon: [3, 26], bell: [4, 17], gem: [6, 10], seven: [10, 6], key: [5, 8], skull: [0, 3] });
+});
+
+test('anticipation: 마지막 열이 3연속을 만들거나 늘릴 수 있으면 긴장', () => {
   assert.equal(anticipation(grid(`
     C C C C L
     B L B L B
     L B L B L`)), true);
   assert.equal(anticipation(grid(`
-    C L C C L
-    B C B L B
-    L B L B L`)), false);
+    L L B B L
+    B C L B C
+    C B C L B`)), true);          // 3·4열이 같아서 5열이 맞으면 3연속
+  assert.equal(anticipation(grid(`
+    C L B C L
+    B C L B C
+    L B C L B`)), false);
 });
 
 test('가중치 반영 (보석 +5)', () => {
   const w = buildWeights({ gem: 5 });
-  assert.equal(w.gem, 18);
-  assert.equal(w.cherry, 22);
+  assert.equal(w.gem, 15);
+  assert.equal(w.cherry, 30);
   // 해골 가중치 0이면 해골이 절대 안 나옴
   const g = rollGrid({ ...buildWeights(), skull: 0 }, Math.random);
   assert.ok(g.flat().every(s => s !== 'skull'));
@@ -132,7 +162,7 @@ test('빚 상환 → 전화 → 거래 → 다음 기한', () => {
   g.endRound(); g.leaveShop(); playRound(g); g.leaveShop(); playRound(g);
   assert.equal(g.state.phase, 'phone');
   assert.equal(g.state.deadline, 1);
-  assert.equal(g.state.debt, 150);
+  assert.equal(g.state.debt, 120);
   assert.equal(g.state.deposited, 0);
   const offers = g.answerPhone();
   assert.equal(offers.length, 3);
@@ -148,15 +178,15 @@ test('부적: 토끼발/숟가락/탄 카드/복권/이빨/병뚜껑/손목시�
   const m = g.computeMods();
   assert.equal(m.symbolBonus.cherry, 4);
   assert.equal(m.vMult, 3);
-  assert.equal(m.hMult[5], 7);
-  assert.equal(m.jackpotMult, 40);
+  assert.equal(m.hMult[5], 9);                 // 6 + 탄 카드 3
+  assert.equal(m.jackpotMult, 60);             // 30 × 복권 2
   assert.equal(m.toothPerSkull, 3);
   const r = evaluate(grid(`
     C C C C C
     C L B X L
     C B L B X`), m);
-  // 체리 가치 6: 가로5(7배)=42, 세로1열(3배)=18, 이빨 2×3=6
-  assert.equal(r.gross, 42 + 18 + 6);
+  // 체리 가치 2+4=6: 가로5(9배)=54, 세로1열(2+1=3배)=18, 이빨 2×3=6
+  assert.equal(r.gross, 54 + 18 + 6);
 
   const g2 = new Game({ rng: seeded(7) });
   g2.newGame();
@@ -180,7 +210,7 @@ test('해골 규칙 + 부두 인형 + 열쇠 새로고침권', () => {
   g.forceNextGrid(bust);
   let r = g.spin();
   assert.equal(r.protectedByVoodoo, true);
-  assert.equal(r.payout, 4);
+  assert.equal(r.payout, 5);                   // 열쇠 가치 5 × 가로3 ×1
   assert.equal(g.state.freeRefresh, 1);
   g.forceNextGrid(bust);
   r = g.spin();
@@ -241,7 +271,7 @@ test('전화 거래 효과', () => {
   g.state.phoneOffers = ['sevens', 'spins', 'freecharm'];
   g.acceptDeal(0);
   assert.equal(g.computeMods().symbolBonus.seven, 3);
-  assert.equal(g.weights().skull, 7);
+  assert.equal(g.weights().skull, 5);          // 3 + 2
   g.state.phase = 'phone'; g.state.phoneOffers = ['spins'];
   g.acceptDeal(0);
   assert.equal(g.roundOptions()[0].spins, 8);
@@ -267,12 +297,12 @@ test('저장/불러오기 왕복 + 저장소 실패에도 진행', () => {
 });
 
 // ── 해골 확률 / "다시!" ───────────────────────────────────
-test('skullChance: 이항분포 P(해골>=3) — 기본 5/100, 가중치 변화 반영', () => {
-  const p = 0.05, n = 15;
+test('skullChance: 이항분포 P(해골>=3) — 기본 3/100, 가중치 변화 반영', () => {
+  const p = 0.03, n = 15;
   let below = 0, c = 1;
   for (let i = 0; i < 3; i++) { below += c * p ** i * (1 - p) ** (n - i); c = c * (n - i) / (i + 1); }
   assert.ok(Math.abs(skullChance(buildWeights()) - (1 - below)) < 1e-12);
-  assert.ok(skullChance(buildWeights()) > 0.03 && skullChance(buildWeights()) < 0.04);
+  assert.ok(skullChance(buildWeights()) > 0.008 && skullChance(buildWeights()) < 0.011);   // 약 0.94%
   assert.ok(skullChance(buildWeights({ skull: 2 })) > skullChance(buildWeights()));   // 해골 가중치 ↑ → 확률 ↑
   assert.equal(skullChance({ ...buildWeights(), skull: 0 }), 0);
   const g = new Game({ rng: seeded(2) }); g.newGame();

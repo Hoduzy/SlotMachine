@@ -62,16 +62,19 @@ export function evaluate(grid, mods = defaultMods()) {
     wins.push({ type, name, symbol, cells, mult, value, amount });
   };
 
-  // 가로: 왼쪽부터 연속
+  // 가로: 한 줄 안에서 어디서든 같은 심볼이 3칸 이상 이어지면 인정. 연속 구간마다 따로 계산한다.
   for (let r = 0; r < ROWS; r++) {
-    const s = grid[r][0];
-    if (s === 'skull') continue;
-    let n = 1;
-    while (n < COLS && grid[r][n] === s) n++;
-    if (n >= 3) {
-      const cells = [];
-      for (let c = 0; c < n; c++) cells.push([r, c]);
-      push('h' + n, `가로 ${r + 1}줄 ${n}연속`, s, cells, mods.hMult[n]);
+    let c = 0;
+    while (c < COLS) {
+      const s = grid[r][c];
+      let n = 1;
+      while (c + n < COLS && grid[r][c + n] === s) n++;
+      if (s !== 'skull' && n >= 3) {
+        const cells = [];
+        for (let k = 0; k < n; k++) cells.push([r, c + k]);
+        push('h' + n, `가로 ${r + 1}줄 ${n}연속`, s, cells, mods.hMult[n]);
+      }
+      c += n;
     }
   }
   // 세로
@@ -140,11 +143,10 @@ export function skullChance(weights, cells = ROWS * COLS, threshold = SKULL_BUST
 export function anticipation(grid) {
   const last = COLS - 1;
   for (let r = 0; r < ROWS; r++) {
-    const s = grid[r][0];
-    if (s === 'skull') continue;
-    let ok = true;
-    for (let c = 1; c < last; c++) if (grid[r][c] !== s) { ok = false; break; }
-    if (ok) return true;
+    const g = grid[r];
+    // 1~4열만 보고: 이미 3연속이 있거나, 3~4열이 같아서 5열이 맞으면 3연속 이상이 되는 경우
+    const same = (a, b) => g[a] !== 'skull' && g[a] === g[b];
+    if ((same(0, 1) && same(1, 2)) || (same(1, 2) && same(2, 3)) || same(2, 3)) return true;
   }
   for (const v of VSHAPES) {
     const pre = v.cells.filter(([, c]) => c < last);

@@ -2,9 +2,11 @@
 import { Game } from './game.js';
 import { Storage } from './storage.js';
 import { UI3D } from './ui3d.js';
+import { simulate } from './sim.js';
 
 const game = new Game({ storage: Storage });
 window.game = game; // 콘솔 디버그용
+window.simulate = simulate; // 개발용: simulate() → 첫 기한 통과율 1만 판 시뮬레이션 (콘솔 표로 출력)
 
 try {
   const ui = new UI3D(game, Storage);

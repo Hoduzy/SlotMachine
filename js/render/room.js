@@ -13,6 +13,7 @@ import { drawText, frameRect, textWidth } from './pixfont.js';
 import { getTexture, canvasTexture } from './textures.js';
 import { prop, material } from './models.js';
 import { buildSlotMachine } from './machine.js';
+import { buildPaytable } from './paytable.js';
 import { drawSegTextLayers, padNum, LED_ON, LED_BG, LABEL } from './led.js';
 
 export const ROOM = { w: 3, d: 3, h: 2.4 };
@@ -412,16 +413,17 @@ export function buildRoom(scene) {
   const shelf = buildShelf(scene);
   const phone = buildPhone(scene);
   const table = buildTable(scene);
+  const paytable = buildPaytable(scene);                  // 슬롯머신 바로 왼쪽 벽의 지급표 종이
   const trapdoor = buildTrapdoor(scene);
   const clutter = buildClutter(scene);
   scene.fog = new THREE.Fog(0x0a0b09, 2.2, 5.5);
   scene.background = new THREE.Color(0x0a0b09);
-  const targets = [...machine.targets, ...atm.targets, ...shelf.targets, ...phone.targets, ...table.targets];
+  const targets = [...machine.targets, ...atm.targets, ...shelf.targets, ...phone.targets, ...table.targets, ...paytable.targets];
   /** 상호작용 외곽선: 액션 이름 → 외곽선을 그릴 메시들 (전화기는 보이지 않는 판정 상자 대신 실제 모델) */
   const meshesFor = action => {
     if (action === 'phone') { const out = []; phone.prop.traverse(o => { if (o.isMesh && o.visible) out.push(o); }); return out; }
     return targets.filter(t => t.userData.action === action && t.visible);
   };
   const focus = { machine: machine.group, atm: atm.group, phone: phone.group, shelf: shelf.group };
-  return { light, machine, atm, shelf, phone, table, trapdoor, clutter, targets, focus, meshesFor };
+  return { light, machine, atm, shelf, phone, table, paytable, trapdoor, clutter, targets, focus, meshesFor };
 }

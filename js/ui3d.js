@@ -54,6 +54,7 @@ export class UI3D {
     this.fx = { dolly: 0, dollyT: 0, tint: 0, tintT: 0, stars: 0, rate: 1.2, acc: 0 };   // 연출 단계 효과 (카메라 접근 / 앞판 노랗게 / 별)
     this.stage = { level: -1, ratio: 0, done: false };
     this.starList = [];
+    this.zoomed = false; this.zoomK = 0; this.zoomPose = null;     // 지급표 확대 시점
     this.hover = null; this.press = null; this.outlineKey = ''; this.outlineN = 0;
 
     this.bindInput();
@@ -82,6 +83,7 @@ export class UI3D {
     this.pipeline.setSize(w, h);
     this.camera.aspect = w / h;
     this.computePoses();
+    this.computeZoomPose();
   }
 
   // ── 카메라 자동 프레이밍 ─────────────────────────────────
@@ -120,6 +122,20 @@ export class UI3D {
     });
   }
 
+  /** 지급표 앞으로 다가간 확대 포즈 (화면 비율이 바뀌면 다시 계산) */
+  computeZoomPose() {
+    const pt = this.room.paytable;
+    pt.group.updateMatrixWorld(true);
+    const c = pt.group.getWorldPosition(new THREE.Vector3());
+    // 종이 텍스처(282행)가 저해상도 화면에서 정확히 1:1 픽셀이 되는 거리 — 글자 획이 겹치거나 빠지지 않는다.
+    // 시야각을 좁게 잡아 원근 왜곡도 줄인다.
+    const fov = 22, t = Math.tan(THREE.MathUtils.degToRad(fov) / 2);
+    const dist = (this.pipeline.lowH / 282 * 0.297 / 2) / t;
+    this.zoomPose = { pos: new THREE.Vector3(c.x, c.y, c.z + 0.012 + dist), fov, yaw: 0, pitch: 0 };
+  }
+  enterZoom() { if (this.busy || this.fall) return; this.zoomed = true; this.hover = null; this.say('지급표 — 다시 탭하거나 좌우로 돌리면 돌아간다'); }
+  exitZoom() { this.zoomed = false; }
+
   /** 연속 yaw 에서의 카메라 포즈 (가까운 시점일수록 가중치↑) */
   poseAt(yaw) {
     const out = { pos: new THREE.Vector3(), fov: 0, pitch: 0 };
@@ -151,7 +167,7 @@ export class UI3D {
       if (!p && e.pointerType === 'mouse') { this.hover = this.pickAction(e.clientX, e.clientY); return; }   // 커서가 올라간 오브젝트
       if (!p || e.pointerId !== p.id) return;
       const dx = e.clientX - p.lx, dy = e.clientY - p.ly;
-      if (!p.drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { p.drag = true; this.press = null; }
+      if (!p.drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { p.drag = true; this.press = null; this.exitZoom(); }
       if (p.drag && !this.fall) {
         const k = 2.4 / Math.max(window.innerWidth, 400);
         this.yaw += dx * k * 1.2;
@@ -187,7 +203,7 @@ export class UI3D {
     });
   }
 
-  turn(dir) { this.targetYaw = Math.round(this.targetYaw / QUARTER) * QUARTER + dir * QUARTER; this.targetPitch = 0; }
+  turn(dir) { this.exitZoom(); this.targetYaw = Math.round(this.targetYaw / QUARTER) * QUARTER + dir * QUARTER; this.targetPitch = 0; }
   facing() { const i = ((Math.round(this.targetYaw / QUARTER) % 4) + 4) % 4; return FACING[i]; }
 
   pickHit(cx, cy) {
@@ -195,10 +211,11 @@ export class UI3D {
     this.raycaster.setFromCamera(ndc, this.camera);
     return this.raycaster.intersectObjects(this.room.targets, false).find(h => h.object.userData.action && h.object.visible) || null;
   }
-  pickAction(cx, cy) { if (this.fall || this.panelOpen()) return null; const h = this.pickHit(cx, cy); return h ? h.object.userData.action : null; }
+  pickAction(cx, cy) { if (this.fall || this.panelOpen() || this.zoomed) return null; const h = this.pickHit(cx, cy); return h ? h.object.userData.action : null; }
 
   tap(cx, cy) {
     if (this.fall || this.panelOpen()) return;
+    if (this.zoomed) { this.exitZoom(); return; }          // 확대 중에는 다시 탭하면 원래 시점으로
     const hit = this.pickHit(cx, cy);
     if (!hit) return;
     const a = hit.object.userData.action;
@@ -209,6 +226,7 @@ export class UI3D {
     else if (a.startsWith('charm:')) this.tapCharm(+a.slice(6));
     else if (a === 'phone') this.tapPhone();
     else if (a === 'rules') this.showRules();
+    else if (a === 'paytable') this.enterZoom();
   }
 
   // ── 조작 ────────────────────────────────────────────────
@@ -516,6 +534,7 @@ export class UI3D {
     this.room.atm.draw(Math.max(0, s.debt - s.deposited), s.deposited, s.debt, this.roundsLeft());
     this.room.atm.setEnabled(s.phase !== 'gameover' && g.depositable() > 0);
     this.room.shelf.render(s, g);
+    this.room.paytable.update(g.computeMods());          // 부적/거래로 값이 바뀌면 파란 볼펜으로 고쳐 쓴 지급표
     this.room.table.setCounter(g.roundsDone(), ROUNDS_PER_DEADLINE);
     this.room.phone.setRinging(s.phase === 'phone' && !this.phoneTalk);
     if (s.phase !== 'gameover' && !this.fall) this.room.trapdoor.setOpen(0);
@@ -536,6 +555,7 @@ export class UI3D {
     const g = this.game, s = g.state;
     if (!s) return;
     const face = this.facing();
+    if (this.zoomed) { $('#hint').textContent = '[지급표] 다시 탭하거나 좌우로 돌리면 원래 시점으로 · 파란 볼펜 = 부적/거래로 바뀐 값'; return; }
     const remain = Math.max(0, s.debt - s.deposited);
     let t = '';
     if (face === '슬롯머신') {
@@ -564,6 +584,7 @@ export class UI3D {
     } else if (s.phase === 'choose') a.add('screen');
     if (s.phase !== 'gameover' && g.depositable() > 0) for (const k of ['1', '5', '10', 'all']) a.add('atm:' + k);
     if (s.phase === 'phone' && !this.phoneTalk) a.add('phone');
+    if (!this.zoomed) a.add('paytable');                     // 지급표는 언제든 탭해서 확대할 수 있다
     return a;
   }
   updateOutline(force = false) {
@@ -617,9 +638,20 @@ export class UI3D {
     this.yaw += (this.targetYaw - this.yaw) * Math.min(1, dt * 9);
     this.pitch += (this.targetPitch - this.pitch) * Math.min(1, dt * 6);
     const pose = this.poseAt(this.yaw);
-    this.camera.rotation.set(this.pitch + pose.pitch, this.yaw, 0);
-    this.camera.position.copy(pose.pos);
-    this.camera.fov = pose.fov;
+    this.zoomK += ((this.zoomed ? 1 : 0) - this.zoomK) * (1 - Math.exp(-dt * 7));
+    if (Math.abs(this.zoomK - (this.zoomed ? 1 : 0)) < 0.002) this.zoomK = this.zoomed ? 1 : 0;
+    const zk = this.zoomK;
+    if (zk > 0 && this.zoomPose) {               // 지급표 확대: 위치·시야각·방향을 부드럽게 섞는다
+      const zp = this.zoomPose;
+      let dy = (zp.yaw - this.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
+      this.camera.rotation.set((this.pitch + pose.pitch) * (1 - zk) + zp.pitch * zk, this.yaw + dy * zk, 0);
+      this.camera.position.copy(pose.pos).lerp(zp.pos, zk);
+      this.camera.fov = pose.fov + (zp.fov - pose.fov) * zk;
+    } else {
+      this.camera.rotation.set(this.pitch + pose.pitch, this.yaw, 0);
+      this.camera.position.copy(pose.pos);
+      this.camera.fov = pose.fov;
+    }
     this.camera.updateProjectionMatrix();     // 시야각·화면 비율 변경 즉시 반영
     // 연출 단계: 카메라가 슬롯머신 쪽으로 천천히 다가가고(최대 20%), 기계 앞판이 노랗게 물든다
     const fk = 1 - Math.exp(-dt * this.fx.rate);
@@ -724,7 +756,7 @@ export class UI3D {
       const rows = SYMBOL_IDS.map(id => `<tr><td>${SYMBOLS[id].name}</td><td>${SYMBOLS[id].value + (m.symbolBonus[id] || 0)}</td><td>${(w[id] / tw * 100).toFixed(1)}%</td></tr>`).join('');
       const div = el('div', 'rules');
       div.innerHTML = `<table><tr><th>심볼</th><th>가치</th><th>확률</th></tr>${rows}</table>
-        <p>가로(왼쪽부터) 3/4/5연속 ×${m.hMult[3]}/×${m.hMult[4]}/×${m.hMult[5]} · 세로 ×${m.vMult} · V/역V ×${m.vShapeMult} · 15칸 잭팟 ×${m.jackpotMult}</p>
+        <p>가로(한 줄 어디서든 이어지면) 3/4/5연속 ×${m.hMult[3]}/×${m.hMult[4]}/×${m.hMult[5]} · 세로 ×${m.vMult} · V/역V ×${m.vShapeMult} · 15칸 잭팟 ×${m.jackpotMult}</p>
         <p>전체 배수 ×${+m.globalMult.toFixed(3)} · 해골 3개↑ 당첨 무효 · 5개↑ 지갑 절반 · 해골당 +${m.toothPerSkull}</p>
         <p>빚 ${s.debt}¢ 중 ${s.deposited}¢ 입금 · 기한 ${s.deadline + 1} · 라운드 ${Math.min(s.round, 3)}/3</p>
         ${s.deals.length ? '<p>거래: ' + s.deals.map(id => { const t = dealText(DEAL_MAP[id], g); return `${t.gain} / <span class="bad">${t.cost}</span>`; }).join(' · ') + '</p>' : ''}
