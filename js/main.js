@@ -1,12 +1,17 @@
-// 진입점. 1단계: 2D 화면. (2단계에서 3D 방 렌더러로 교체)
+// 진입점 — 3D 방 (2단계). 2D 확인용 화면은 2d.html
 import { Game } from './game.js';
 import { Storage } from './storage.js';
-import { UI2D } from './ui2d.js';
+import { UI3D } from './ui3d.js';
 
 const game = new Game({ storage: Storage });
-const ui = new UI2D(game, Storage);
-
-const saved = Storage.load();
-ui.showStart(!!(saved && saved.phase && saved.phase !== 'gameover'));
-
 window.game = game; // 콘솔 디버그용
+
+try {
+  const ui = new UI3D(game, Storage);
+  window.ui = ui;
+  const saved = Storage.load();
+  ui.showStart(!!(saved && saved.phase && saved.phase !== 'gameover'));
+} catch (e) {
+  console.error(e);
+  document.getElementById('fallback').style.display = 'flex';
+}

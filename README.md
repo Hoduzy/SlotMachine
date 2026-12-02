@@ -2,14 +2,24 @@
 
 지하 방에 갇혀 슬롯머신으로 빚을 갚는 1인칭 공포 로그라이크 (브라우저용).
 
-**현재: 1단계** — 2D 화면에서 규칙 전체(슬롯·패턴·해골·부적·상점·ATM·기한·전화 거래·저장)가 동작.
+**현재: 2단계** — PS1 스타일 3D 방에서 플레이. (1단계 2D 규칙 확인 화면은 `2d.html`)
+
+## 조작 (마우스 / 터치 공통)
+- **드래그**: 좌우로 둘러보기 (손을 떼면 가까운 방향으로 스냅, 빠르게 튕기면 다음 방향). 위아래로 끌면 발밑 해치도 볼 수 있다. 화면 양옆 ◀ ▶ 버튼·키보드 ←/→ 도 가능
+- **정면 슬롯머신**: 라운드 시작 시 화면의 두 옵션 중 하나를 탭 → 레버(빨간 공) 또는 빨간 버튼 = 스핀 (스페이스바도 가능). 상점 단계에서 레버 = 다음 라운드
+- **머신 아래 명판 6칸**: 내 부적. 탭하면 설명 / 유리 눈 사용 / 버리기
+- **왼쪽 ATM**: +1 / +5 / +10 / ALL 키로 입금
+- **오른쪽 선반**: 라운드 사이에 부적 탭 → 구매. 왼쪽 기둥 포스트잇 = 새로고침
+- **뒤쪽 전화기**: 기한을 넘기면 울린다. 탭해서 받기
+- **탁자 위 신문** 또는 오른쪽 위 `?`: 현재 규칙·확률·거래·기록
 
 ## 실행
 ES 모듈을 쓰므로 `index.html`을 더블클릭(file://)하면 안 되고 로컬 서버가 필요합니다.
 ```
 python3 -m http.server 8000     # → http://localhost:8000
 ```
-- `http://localhost:8000/#debug` : 다음 스핀 고정(잭팟·V·해골 등), +50코인, 부적 추가 버튼
+- `http://localhost:8000/2d.html#debug` : 2D 규칙 확인 화면 + 디버그 버튼 (다음 스핀 고정, +50코인, 부적 추가)
+- 3D 화면에서는 브라우저 콘솔에서 `game`, `ui` 객체로 상태 확인 가능
 - 스페이스바 = 레버
 
 ## 테스트
@@ -27,16 +37,26 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/game.js` | 게임 상태 머신 (라운드/상점/ATM/기한/전화) + 이벤트 |
 | `js/storage.js` | localStorage (모든 실패를 try/catch로 무시) |
 | `js/assets.js`, `js/icons.js` | 에셋 교체 구조 + 절차적 픽셀 아이콘 |
-| `js/ui2d.js` | 1단계 2D 화면 (2단계에서 3D로 교체) |
+| `js/ui2d.js` | 1단계 2D 화면 (`2d.html`) |
+| `js/ui3d.js` | 3D 화면 컨트롤러: 시점 드래그, 탭 레이캐스트, 스핀 연출, 자막/패널 |
+| `js/render/ps1.js` | 저해상도 렌더 타깃 + 정점 스내핑 + 16색 팔레트·Bayer 디더·노이즈·비네팅 |
+| `js/render/textures.js` | 텍스처 로더 (파일 → 없으면 절차적 노이즈), NearestFilter |
+| `js/render/models.js` | 소품 GLB 로더 (파일 → 없으면 코드 도형), 크기 자동 맞춤 |
+| `js/render/machine.js` | 슬롯머신 (코드 전용): 릴 화면, LED, 레버, 버튼, 트레이, 부적 명판 |
+| `js/render/room.js` | 방·형광등·ATM·선반·전화기·탁자·트랩도어 배치 |
+| `js/render/led.js` | 7세그먼트 LED 그리기 |
 
 ## 에셋 교체
 아래 경로에 파일을 넣으면 코드로 만든 것 대신 그 파일을 씁니다 (없으면 자동으로 코드 생성본 사용).
 ```
 assets/images/symbols/cherry.png  lemon / bell / gem / seven / key / skull
 assets/images/charms/<id>.png     rabbit eye spoon lottery tooth voodoo pocketwatch card moth cap wristwatch candle
-assets/models/*.glb               (2단계)
+assets/models/<table|chair|ashtray|cigarette|pillbottle|coffeemug|newspaper|phone|bulb|fluorescent|box01|box02|trashbag|beercan>.glb
+assets/textures/<wall_concrete|floor_concrete|metal_rust|...>.png   (목록은 js/render/textures.js 의 PROCEDURAL)
 assets/sounds/*.mp3               (3단계)
 ```
+
+파일을 지우면 자동으로 코드 생성본으로 돌아갑니다. 출처·라이선스는 `assets/CREDITS.md`.
 
 ## GitHub Pages 배포
 1. 이 저장소를 GitHub에 push (index.html이 저장소 루트에 있어야 함).

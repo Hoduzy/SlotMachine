@@ -4,224 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#141712">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0b09">
 <title>ROCK BOTTOM</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
 <style>
-  :root {
-    --bg: #141712; --panel: #22261f; --panel2: #2b3027; --line: #3d4337;
-    --text: #b8b7a2; --muted: #75776a; --led: #ff8a1e; --led-dim: #3a1e08;
-    --red: #b3261e; --red-hi: #d8372b; --rust: #7a3c20; --good: #9fb06a; --bad: #d8503a;
-  }
+  :root { --text: #b9b9a0; --muted: #6a725c; --led: #ff8a1e; --red: #cc2a1d; --bg: #0a0b09; --panel: #171a14; --line: #363d2f; --good: #8d937b; --bad: #d8503a; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); }
-  body {
-    font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
-    min-height: 100vh; -webkit-user-select: none; user-select: none;
-    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
-  body.danger { animation: heartbeat 1.1s infinite; }
-  @keyframes heartbeat { 0%, 30%, 100% { background: var(--bg); } 10% { background: #24100d; } 20% { background: #1a0e0b; } }
-  body.jackpot { background: #4a2808; }
-  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 15px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none; }
+  #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; image-rendering: pixelated; }
   button { font: inherit; touch-action: manipulation; }
 
-  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 18px; letter-spacing: 4px; margin: 0; color: #d0cdb4; }
-  header .chip { background: var(--panel); padding: 3px 8px; border: 1px solid var(--line); }
-  .led-text { font-family: "Courier New", monospace; color: var(--led); background: #000; padding: 3px 8px; letter-spacing: 2px; text-shadow: 0 0 6px #ff6a00; border: 1px solid #2a1a0a; }
-  header .spacer { flex: 1; }
+  /* HUD */
+  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; pointer-events: none; font-size: 12px; }
+  #hud-info { color: var(--led); background: #000a; padding: 3px 8px; text-shadow: 0 0 4px #ff6a00; }
+  #hint { color: var(--muted); background: #000a; padding: 3px 8px; }
+  #hud-top .spacer { flex: 1; }
+  #btn-help { pointer-events: auto; }
+  .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 52px; height: 84px; background: #0008; border: 1px solid #2a2f25; color: #8d937b; font-size: 22px; cursor: pointer; }
+  #nav-left { left: max(6px, env(safe-area-inset-left)); }
+  #nav-right { right: max(6px, env(safe-area-inset-right)); }
+  .nav:active { background: #3a2010aa; color: var(--led); }
 
-  main { display: grid; gap: 12px; padding: 12px 16px 24px; grid-template-columns: minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
-  @media (min-width: 900px) {
-    main { grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-areas: "atm machine shelf" "rules log log"; }
-    #atm { grid-area: atm; } #machine { grid-area: machine; } #shelf { grid-area: shelf; } #rules-box { grid-area: rules; } #log-box { grid-area: log; }
-  }
-  @media (min-width: 600px) and (max-width: 899px) {
-    main { grid-template-columns: 1fr 1fr; grid-template-areas: "machine machine" "atm shelf" "rules log"; }
-    #atm { grid-area: atm; } #machine { grid-area: machine; } #shelf { grid-area: shelf; } #rules-box { grid-area: rules; } #log-box { grid-area: log; }
-  }
-  section { background: var(--panel); border: 1px solid var(--line); padding: 12px; min-width: 0; }
-  section h2 { font-size: 13px; letter-spacing: 2px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; }
+  #sub { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: min(92vw, 720px);
+    text-align: center; padding: 6px 12px; background: #000c; color: #d6d2b8; opacity: 0; transition: opacity .25s; pointer-events: none; font-size: 15px; letter-spacing: .5px; }
+  #sub.show { opacity: 1; }
+  #sub.bad { color: var(--bad); } #sub.good { color: #c4c89a; } #sub.sys { color: #c8a868; }
+  #sub.win0 { color: #e0d0a0; } #sub.win1 { color: #e8c080; } #sub.win2 { color: #f0aa60; } #sub.win3, #sub.win4, #sub.win5 { color: var(--led); font-weight: bold; }
 
-  /* 슬롯머신 */
-  #machine { background: #161816; border: 3px solid #0b0c0b; box-shadow: inset 0 0 0 2px #3a2a1e; }
-  .leds { display: flex; gap: 10px; justify-content: center; margin-bottom: 10px; }
-  .leds .led-box { text-align: center; }
-  .leds small { display: block; color: var(--muted); font-size: 10px; letter-spacing: 2px; }
-  .leds .led-text { font-size: 24px; display: inline-block; min-width: 4ch; }
-  .reel-frame { display: flex; justify-content: center; }
-  #reels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; background: #070807; padding: 6px; border: 2px solid #3a2a1e; width: min(100%, 440px); }
-  .cell { aspect-ratio: 1; background: #1c1f1a; display: flex; align-items: center; justify-content: center; border: 2px solid transparent; transition: opacity .15s; }
-  .cell canvas { width: 80%; height: 80%; }
-  .cell.dim { opacity: .3; }
-  .cell.hit { border-color: var(--led); background: #3a2208; animation: hitflash .18s steps(2) 3; }
-  @keyframes hitflash { 50% { border-color: #fff2c0; background: #6a3a0c; } }
-  .cell.tense { border-color: var(--red); animation: tense .3s steps(2) infinite; }
-  @keyframes tense { 50% { border-color: transparent; } }
-  .cell.peeked { border-color: #5f8a80; border-style: dashed; }
-  .win-line { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 6px; gap: 8px; min-height: 2.6em; }
-  .readout { color: #d6d2b8; }
-  .readout.bad { color: var(--bad); } .readout.good { color: var(--good); }
-  .readout.pitch1 { color: #e0c890; } .readout.pitch2 { color: #e8b870; } .readout.pitch3 { color: #f0a050; } .readout.pitch4, .readout.pitch5, .readout.pitch6 { color: var(--led); }
-  #win-total { font-size: 22px; color: var(--led); }
-  .controls { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 6px; }
-  #btn-spin {
-    width: 120px; height: 120px; border-radius: 50%; font-size: 18px; font-weight: bold; color: #fff1e6;
-    background: radial-gradient(circle at 35% 30%, var(--red-hi), var(--red) 55%, #5a120e);
-    border: 8px solid; border-image: repeating-linear-gradient(45deg, #d8b02a 0 8px, #111 8px 16px) 8;
-    box-shadow: 0 6px 0 #3a0c08; cursor: pointer; transition: transform .08s;
-  }
-  #btn-spin.pulled { transform: translateY(8px) scale(.96); box-shadow: 0 0 0 #3a0c08; }
-  #btn-spin:disabled { filter: grayscale(.8) brightness(.5); cursor: default; }
-  #voodoo-info { width: 100%; text-align: center; color: var(--muted); font-size: 12px; }
-  #tray { position: relative; height: 34px; margin-top: 12px; background: linear-gradient(#0a0b0a, #22201a); border: 2px solid #3a2a1e; border-top-width: 6px; overflow: hidden; }
-  .coin { position: absolute; top: -14px; width: 10px; height: 10px; border-radius: 50%; background: #c89a3a; border: 1px solid #5a4010; animation: drop 1.2s cubic-bezier(.5,0,.8,.4) forwards; }
-  @keyframes drop { 70% { top: 20px; } 85% { top: 14px; } 100% { top: 20px; } }
-  #choose-box, #shop-note { text-align: center; margin-top: 8px; }
-  #choose-options { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-  .shake { animation: shake .4s; }
-  @keyframes shake { 20% { transform: translate(-5px, 3px); } 40% { transform: translate(5px, -3px); } 60% { transform: translate(-3px, -2px); } 80% { transform: translate(3px, 2px); } }
+  .btn { background: #22261f; color: var(--text); border: 1px solid var(--line); padding: 10px 14px; min-height: 44px; cursor: pointer; }
+  .btn:active:not(:disabled) { background: #363d2f; }
+  .btn:disabled { opacity: .4; }
+  .btn.red { background: #8a1e14; color: #fff1e0; border-color: #4a1008; }
+  .btn.big { padding: 14px 22px; min-width: 150px; font-size: 16px; }
+  .btn.small { padding: 4px 10px; min-height: 32px; font-size: 13px; }
 
-  /* 버튼 */
-  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); padding: 10px 14px; min-height: 44px; cursor: pointer; }
-  .btn:active:not(:disabled) { background: #3a4034; }
-  .btn:disabled { opacity: .4; cursor: default; }
-  .btn.big { padding: 14px 20px; font-size: 15px; min-width: 150px; }
-  .btn.small { padding: 6px 8px; min-height: 36px; font-size: 12px; }
-  .btn.red { background: var(--red); color: #fff; border-color: #5a120e; }
-
-  /* ATM */
-  #atm { background: #1d201c; }
-  .atm-screen { background: #0b1210; border: 2px solid #34403a; padding: 10px; margin-bottom: 10px; color: #8fb09a; }
-  .atm-screen .big { font-size: 26px; color: var(--led); }
-  .atm-screen div { display: flex; justify-content: space-between; }
-  .atm-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-
-  /* 선반 */
-  #shelf.closed #shop-items { opacity: .55; }
-  .item { display: flex; gap: 8px; align-items: center; background: var(--panel2); border: 1px solid var(--line); padding: 6px; margin-bottom: 6px; }
-  .item.sold { opacity: .35; }
-  .item-info { flex: 1; min-width: 0; }
-  .item-info b { display: block; } .item-info small { color: var(--muted); }
-  .item .btn { min-width: 64px; }
-  .shop-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-  #charms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .charm-slot { position: relative; background: #1a1c18; border: 1px solid var(--line); min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; text-align: center; font-size: 11px; cursor: pointer; }
-  .charm-slot.empty { border-style: dashed; cursor: default; }
-  .charm-slot .x { position: absolute; top: 0; right: 0; background: none; border: 0; color: var(--muted); font-size: 16px; padding: 2px 6px; cursor: pointer; }
-  .postit:empty { display: none; }
-  .postit { background: #a89a4a; color: #2a2410; padding: 6px 8px; transform: rotate(-2deg); font-size: 12px; margin: 10px 0; display: inline-block; }
-
-  /* 규칙 / 로그 */
-  #rules table { border-collapse: collapse; width: 100%; font-size: 12px; }
-  #rules td, #rules th { border-bottom: 1px solid var(--line); padding: 2px 4px; text-align: right; }
-  #rules td:first-child, #rules th:first-child { text-align: left; }
-  #rules p, #rules ul { font-size: 12px; margin: 6px 0; }
-  #log { font-size: 12px; max-height: 230px; overflow: auto; }
-  #log div { padding: 2px 0; border-bottom: 1px dotted #2c3028; }
-  .log-good { color: var(--good); } .log-bad { color: var(--bad); } .log-sys { color: #c8b27a; }
-  .muted { color: var(--muted); } .bad { color: var(--bad); } .good { color: var(--good); }
-
-  /* 모달 */
-  #modal { position: fixed; inset: 0; background: rgba(5,6,5,.86); display: none; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
-  #modal.open { display: flex; }
-  #modal-body { background: var(--panel); border: 2px solid var(--line); padding: 20px; max-width: 560px; width: 100%; text-align: center; }
-  #modal-body .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  /* 패널 / 시작 화면 */
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(4,5,4,.7); z-index: 10; }
+  .overlay.open { display: flex; }
+  #screen { background: rgba(4,5,4,.88); z-index: 20; }
+  .card { background: var(--panel); border: 2px solid var(--line); padding: 18px; max-width: 560px; width: 100%; max-height: 88vh; overflow: auto; text-align: center; }
+  .card h3 { margin: 0 0 8px; color: #d0cdb4; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
   .title { letter-spacing: 8px; color: #d0cdb4; }
-  .ring { font-size: 28px; color: var(--led); animation: ring .15s infinite; }
-  @keyframes ring { 50% { transform: translateX(3px) rotate(2deg); } }
-  .voice { font-size: 16px; color: #c8b27a; min-height: 3em; letter-spacing: 1px; }
+  .muted { color: var(--muted); } .bad { color: var(--bad); } .small { font-size: 12px; }
+  .voice { font-size: 17px; color: #c8a868; min-height: 3em; letter-spacing: 1px; }
   .deals { display: grid; gap: 8px; margin: 12px 0; }
   .deal { text-align: left; }
-
-  #flash { position: fixed; inset: 0; pointer-events: none; z-index: 30; opacity: 0; transition: opacity .3s; }
-  #flash.red { background: #a0100a; opacity: .35; animation: blink .12s steps(2) 5; }
-  #flash.orange { background: #ff8a1e; opacity: .35; animation: blink .1s steps(2) 12; }
-  @keyframes blink { 50% { opacity: 0; } }
-  #toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 6px; width: min(92vw, 460px); }
-  .toast { background: #000c; border: 1px solid var(--line); padding: 8px 12px; text-align: center; }
-  .toast.bad { color: var(--bad); }
-  #debug { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px dashed var(--line); }
-  #debug[hidden] { display: none; }
-  [hidden] { display: none !important; }
+  .rules table { border-collapse: collapse; margin: 0 auto 8px; font-size: 13px; }
+  .rules td, .rules th { border-bottom: 1px solid var(--line); padding: 2px 10px; text-align: right; }
+  .rules td:first-child, .rules th:first-child { text-align: left; }
+  .rules p { font-size: 13px; margin: 6px 0; text-align: left; }
+  .log { font-size: 12px; text-align: left; max-height: 160px; overflow: auto; margin: 8px 0; border-top: 1px dotted var(--line); }
+  .log-good { color: var(--good); } .log-bad { color: var(--bad); } .log-sys { color: #c8a868; }
+  #fallback { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 20px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>ROCK BOTTOM</h1>
-  <span class="chip" id="hud-deadline">기한 1</span>
-  <span class="chip" id="hud-round">라운드 1 / 3</span>
+<canvas id="view"></canvas>
+
+<div id="hud-top">
+  <span id="hud-info"></span>
+  <span id="hint"></span>
   <span class="spacer"></span>
-  <span class="led-text" id="table-led" title="탁자 위 LED 카운터">기한: 0 / 3</span>
-</header>
+  <button class="btn small" id="btn-help">?</button>
+</div>
+<button class="nav" id="nav-left" aria-label="왼쪽 보기">◀</button>
+<button class="nav" id="nav-right" aria-label="오른쪽 보기">▶</button>
+<div id="sub" class="sub"></div>
 
-<main>
-  <section id="machine">
-    <div class="leds">
-      <div class="led-box"><small>SPINS</small><span class="led-text" id="led-spins">00</span></div>
-      <div class="led-box"><small>COINS</small><span class="led-text" id="led-coins">00000</span></div>
-    </div>
-    <div class="reel-frame"><div id="reels"></div></div>
-    <div class="win-line"><span class="readout" id="win-readout"></span><span id="win-total"></span></div>
-
-    <div id="spin-controls" class="controls">
-      <button class="btn" id="btn-eye" hidden>유리 눈</button>
-      <button id="btn-spin">레버</button>
-      <div id="voodoo-info"></div>
-    </div>
-    <div id="choose-box" hidden>
-      <p id="choose-title"></p>
-      <div id="choose-options"></div>
-    </div>
-    <div id="shop-note" hidden><p class="muted">라운드가 끝났다. 오른쪽 선반을 둘러보거나 ATM에 입금하고 다음 라운드로.</p></div>
-    <div id="tray" title="동전 받침"></div>
-  </section>
-
-  <section id="atm">
-    <h2>ATM · 빚 입금</h2>
-    <div class="atm-screen">
-      <div><span>남은 빚</span><span class="big" id="atm-debt">0</span></div>
-      <div><span>입금 / 빚</span><span id="atm-total">0 / 0</span></div>
-      <div><span>기한까지 남은 라운드</span><span id="atm-rounds">3</span></div>
-      <div class="muted"><span>다음 기한 빚(기본)</span><span id="atm-next">0</span></div>
-    </div>
-    <div class="atm-keys">
-      <button class="btn" data-dep="1">+1</button>
-      <button class="btn" data-dep="5">+5</button>
-      <button class="btn" data-dep="10">+10</button>
-      <button class="btn red" data-dep="all">전액</button>
-    </div>
-  </section>
-
-  <section id="shelf">
-    <h2>선반 · 상점</h2>
-    <div class="shop-actions">
-      <button class="btn" id="btn-refresh" hidden>새로고침</button>
-      <button class="btn red" id="btn-leave" hidden>다음 라운드로 →</button>
-    </div>
-    <div id="shop-items"></div>
-    <span class="postit" id="free-refresh"></span>
-    <h2>내 부적 <span id="charm-count"></span></h2>
-    <div id="charms"></div>
-  </section>
-
-  <section id="rules-box">
-    <h2>현재 규칙 (부적·거래 반영)</h2>
-    <div id="rules"></div>
-  </section>
-
-  <section id="log-box">
-    <h2>기록</h2>
-    <div id="log"></div>
-  </section>
-</main>
-
-<div id="debug" hidden></div>
-<div id="modal"><div id="modal-body"></div></div>
-<div id="flash" class="flash"></div>
-<div id="toasts"></div>
+<div id="panel" class="overlay"><div class="card" id="panel-body"></div></div>
+<div id="screen" class="overlay"><div class="card" id="screen-body"></div></div>
+<div id="fallback"><p>3D(WebGL)를 시작할 수 없습니다.<br><a href="2d.html" style="color:#ff8a1e">2D 화면으로 플레이</a></p></div>
 
 <script type="module" src="js/main.js"></script>
+<script>
+  // CDN(Three.js) 로드 실패 등으로 3D가 10초 안에 안 뜨면 2D 화면 안내
+  setTimeout(function () { if (!window.ui) document.getElementById('fallback').style.display = 'flex'; }, 10000);
+</script>
 </body>
 </html>
