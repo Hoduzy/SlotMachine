@@ -108,7 +108,7 @@ function buildATM(scene) {
     k.userData.baseZ = 0.355;
     targets.push(k, ...d.meshes); keys.push(k); kd.push({ d, lab });
   });
-  let enabled = false, phase = 0, pressed = null, pressT = 0, t = 0;
+  let enabled = false, phase = 0, pressed = null, pressT = 0, t = 0, power = true, blinkT = 0;
   function drawKeys() {
     kd.forEach(({ d, lab }, i) => {
       d.clear(i === 3 ? '#2e120e' : '#1a1712');
@@ -141,11 +141,16 @@ function buildATM(scene) {
       scr.flush();
     },
     setEnabled(v) { if (v !== enabled) { enabled = v; drawKeys(); } },
+    /** 전원: 꺼지면 글자 획(발광 레이어)을 숨긴다 — 화면이 꺼진 것처럼 */
+    setPower(on) { power = on; scr.meshes[1].visible = on; kd.forEach(({ d }) => { d.meshes[1].visible = on; }); },
+    /** 빚 숫자 깜빡임 (오프닝에서 첫 빚 표시) */
+    blink(sec) { blinkT = sec; },
     press(action) { pressed = keys.find(k => k.userData.action === action); pressT = 0.15; },
     update(dt) {
       t += dt;
       const ph = enabled ? Math.floor(t * 1.5) % 2 : 0;
       if (ph !== phase) { phase = ph; drawKeys(); }
+      if (blinkT > 0) { blinkT -= dt; scr.meshes[1].visible = power && (blinkT <= 0 || Math.floor(t * 4) % 2 === 0); }
       for (const k of keys) k.position.z = k === pressed && pressT > 0 ? k.userData.baseZ - 0.015 : k.userData.baseZ;
       if (pressT > 0) pressT -= dt;
     },
@@ -297,7 +302,7 @@ function buildPhone(scene) {
   scene.add(bulbLight);
   let ring = 0, t = 0;
   return {
-    group: g, targets: [hit], prop: phone,
+    group: g, targets: [hit], prop: phone, bulbLight,
     setRinging(on) { ring = on ? 1 : 0; },
     update(dt) {
       t += dt;
@@ -351,6 +356,7 @@ function buildTable(scene) {
   ledBox.add(d.group);
   return {
     group: g, targets,
+    setPower(on) { d.meshes[1].visible = on; },
     /** 정산 단계: "TIME 29" 30초 카운트다운 */
     setCountdown(sec) {
       d.clear(LED_BG);
@@ -367,6 +373,54 @@ function buildTable(scene) {
       d.flush();
     },
   };
+}
+
+// ── 천장 해치 (오프닝: 떨어져 들어온 구멍. 처음엔 열려 있다가 덜컥 닫힌다) ──
+function buildCeilingHatch(scene) {
+  const S = 0.7, cx = 0, cz = 0.15, y = ROOM.h;
+  const g = new THREE.Group();
+  scene.add(g);
+  const frameM = mat({ map: getTexture('metal_rust'), color: 0x6a5040 });
+  const plate = mat({ map: getTexture('floor_plate'), color: 0x7a7064 });
+  // 구멍(열렸을 때 보이는 암흑)
+  const hole = mesh(new THREE.PlaneGeometry(S, S), mat({ basic: true, color: 0x000000 }), cx, y - 0.002, cz, g);
+  hole.rotation.x = Math.PI / 2;
+  // 테두리
+  mesh(B(S + 0.08, 0.03, 0.04), frameM, cx, y - 0.015, cz - S / 2 - 0.02, g);
+  mesh(B(S + 0.08, 0.03, 0.04), frameM, cx, y - 0.015, cz + S / 2 + 0.02, g);
+  mesh(B(0.04, 0.03, S), frameM, cx - S / 2 - 0.02, y - 0.015, cz, g);
+  mesh(B(0.04, 0.03, S), frameM, cx + S / 2 + 0.02, y - 0.015, cz, g);
+  // 문짝: 왼쪽 경첩, 열리면 아래로 늘어진다
+  const hinge = new THREE.Group();
+  hinge.position.set(cx - S / 2, y - 0.012, cz);
+  g.add(hinge);
+  mesh(B(S - 0.01, 0.02, S - 0.01), plate, S / 2, 0, 0, hinge);
+  mesh(B(0.04, 0.03, 0.14), frameM, S - 0.08, -0.02, 0, hinge);      // 손잡이
+  let open = 0;
+  const apply = () => { hinge.rotation.z = -1.62 * open; hole.visible = open > 0.01; };
+  apply();
+  return { group: g, setOpen(v) { open = v; apply(); }, get open() { return open; } };
+}
+
+// ── 추락 수직갱 (오프닝 2번: 방에서 멀리 떨어진 곳의 콘크리트 통로) ──
+export const SHAFT_X = 30;
+function buildShaft(scene) {
+  const g = new THREE.Group();
+  g.position.set(SHAFT_X, 0, 0);
+  g.visible = false;
+  scene.add(g);
+  const H = 80, W = 1.1;
+  const wall = mat({ basic: true, map: getTexture('wall_concrete', [1, 40]), color: 0x8a8a7c });
+  const wall2 = mat({ basic: true, map: getTexture('wall_grime', [1, 40]), color: 0x7a7a6c });
+  const P = () => new THREE.PlaneGeometry(W, H, 1, 40);
+  const a = mesh(P(), wall, 0, H / 2, -W / 2, g);
+  const b = mesh(P(), wall2, 0, H / 2, W / 2, g); b.rotation.y = Math.PI;
+  const c = mesh(P(), wall2, -W / 2, H / 2, 0, g); c.rotation.y = Math.PI / 2;
+  const d = mesh(P(), wall, W / 2, H / 2, 0, g); d.rotation.y = -Math.PI / 2;
+  // 철근·배관 몇 개 (속도감)
+  const rebar = mat({ basic: true, color: 0x3a2a20 });
+  for (let i = 0; i < 26; i++) { const r = mesh(B(0.04, 0.04, W), rebar, (i % 2 ? 1 : -1) * (W / 2 - 0.03), 4 + i * 2.9, 0, g); r.rotation.y = (i % 3) * 0.6; }
+  return { group: g, height: H };
 }
 
 // ── 트랩도어 (발밑, 코드로 생성) ───────────────────────────
@@ -432,6 +486,8 @@ export function buildRoom(scene) {
   const table = buildTable(scene);
   const paytable = buildPaytable(scene);                  // 슬롯머신 바로 왼쪽 벽의 지급표 종이
   const trapdoor = buildTrapdoor(scene);
+  const hatch = buildCeilingHatch(scene);
+  const shaft = buildShaft(scene);
   const clutter = buildClutter(scene);
   scene.fog = new THREE.Fog(0x0a0b09, 2.2, 5.5);
   scene.background = new THREE.Color(0x0a0b09);
@@ -442,5 +498,5 @@ export function buildRoom(scene) {
     return targets.filter(t => t.userData.action === action && t.visible);
   };
   const focus = { machine: machine.group, atm: atm.group, phone: phone.group, shelf: shelf.group };
-  return { light, machine, atm, shelf, phone, table, paytable, trapdoor, clutter, targets, focus, meshesFor };
+  return { light, machine, atm, shelf, phone, table, paytable, trapdoor, hatch, shaft, clutter, targets, focus, meshesFor };
 }

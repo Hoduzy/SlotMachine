@@ -46,6 +46,13 @@ python3 -m http.server 8000     # → http://localhost:8000
   - 30초 초과 → "삐—" 와 함께 ATM 이 지갑에서 남은 빚을 강제로 빼가고, 벌금으로 남은 돈의 20% 를 추가로 가져간 뒤 기한 통과.
 - 수치는 `js/config.js` 의 `SETTLE_*`. 로직은 `js/game.js` 의 `enterSettle / tickSettle / forceSettle / failDeadline`.
 
+## 타이틀 · 오프닝 (`js/intro.js`)
+- **타이틀**: 어두운 방, 슬롯머신 화면에만 `ROCK BOTTOM` / `PULL TO START`. 레버(노란 외곽선)를 당기면 릴이 한 번 돌고 화면이 꺼지며 오프닝. 저장된 진행이 있으면 빨간 버튼 위 `CONTINUE` 명판 — 누르면 오프닝 없이 이어하기.
+- **오프닝(약 30초)**: 암전+바람 → 수직갱 추락 → 쿵/정적/귀울림 → 눈 뜨기(눈꺼풀·초점) → 형광등 → 기계 부팅(LED 8888888 → 탁자 카운터 → ATM 빚 50 깜빡임) → 천장 해치 덜컥 닫힘 → 전화 → 통화 대사(탭으로 넘김) → 게임 시작.
+- 오른쪽 아래 `SKIP ▶▶` 를 1초 길게 누르면 통화가 끝난 상태로 건너뜀.
+- 한 번 끝까지 보면 `localStorage` 에 기록 → 다음 새 게임부터는 눈 뜨기부터 짧게, 대사는 첫 줄과 마지막 줄만.
+- 게임오버: 트랩도어 추락 끝 암전에서 바람이 잠깐 → `GAME OVER` + 도달한 기한 → 다시 시작하면 짧은 오프닝(다시 떨어져 온 것처럼).
+
 ## 테스트
 ```
 node --test tests/*.test.mjs     # 또는 npm test
@@ -67,6 +74,7 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/render/display.js` | 2레이어 디스플레이: 배경(팔레트·디더링) + 글자 획(후처리 제외, LED/ATM 숫자·버튼 라벨만) |
 | `js/audio.js` | 효과음 (assets/sounds/*.mp3 가 있으면 사용, 없으면 Web Audio 합성) |
 | `js/paytable.js` · `js/render/paytable.js` | 지급표 데이터(게임 데이터에서 자동 생성) / 벽에 붙은 구겨진 A4 종이 + 잉크 글자 |
+| `js/intro.js` | 타이틀 화면 · 오프닝 연출 · 건너뛰기 (방 안에서 카메라/조명/기계 전원을 직접 제어) |
 | `js/sim.js` | 개발용 통과율 시뮬레이터 |
 | `js/render/pixfont.js` | 5x7 비트맵 픽셀 폰트 (3D 안의 글자는 전부 이걸로, 한글 없음) |
 | `js/icons.js` | 릴 심볼·부적 32x32 픽셀 아트 (색 3~4개 + 1px 갈색 외곽선). `assets/images/` 에 png 가 있으면 그걸로 교체 |

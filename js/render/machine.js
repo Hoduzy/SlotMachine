@@ -276,6 +276,7 @@ export class ReelScreen {
       for (let i = 0; i < 300; i++) { x.fillStyle = Math.random() < 0.5 ? '#2a2c26' : '#111'; x.fillRect((Math.random() * SCREEN_W) | 0, (Math.random() * SCREEN_H) | 0, 4, 2); }
       return;
     }
+    if (this.mode === 'title') { this.drawTitle(); this.drawFrame(); return; }
     if (this.mode === 'choose' && this.options) { this.drawChoose(); this.drawFrame(); return; }
     if (this.mode === 'shop') { this.drawOverlay(this.message || ['ROUND OVER', 'PULL LEVER']); this.drawFrame(); return; }
 
@@ -348,6 +349,16 @@ export class ReelScreen {
     this.drawFrame();
   }
 
+  /** 타이틀: 릴 화면 전체에 주황 픽셀 글자 "ROCK BOTTOM", 아래 "PULL TO START" 천천히 깜빡임 */
+  drawTitle() {
+    const x = this.ctx;
+    x.drawImage(this.noise, GX0, GY0);
+    drawTextOutlined(x, 'ROCK', SCREEN_W / 2, 12, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
+    drawTextOutlined(x, 'BOTTOM', SCREEN_W / 2, 46, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
+    const k = 0.5 + 0.5 * Math.sin(this.t * 2.2);              // 천천히 깜빡임 (밝음 ↔ 어두움)
+    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 86, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
+  }
+
   /** 그리드를 감싸는 굵은 주황 테두리 */
   drawFrame() {
     const x = this.ctx;
@@ -385,9 +396,13 @@ const numWidth = str => [...str].reduce((a, ch) => a + (ch === '.' ? 3 : 10) + 3
 class MachineLED {
   constructor() {
     this.d = makeDisplay(LED_W, LED_H, 0.76, 0.76 * LED_H / LED_W);
-    this.spins = 0; this.pct = 0; this.total = null; this.totalT = 0; this.crazy = 0; this.t = 0;
+    this.spins = 0; this.pct = 0; this.total = null; this.totalT = 0; this.crazy = 0; this.t = 0; this.test = false;
     this.draw();
   }
+  /** 전원: 꺼지면 발광 획을 숨김 */
+  setPower(on) { this.d.meshes[1].visible = on; }
+  /** 부팅 테스트: 7자리 전부 '8' */
+  setTest(on) { this.test = on; this.draw(); }
   setSpins(n) { if (n !== this.spins) { this.spins = n; this.draw(); } }
   /** chance: 0..1. 소수점 한 자리 % 로 반올림해서 바뀔 때만 다시 그린다 */
   setSkull(chance) { const v = Math.min(99.9, Math.round(chance * 1000) / 10); if (v !== this.pct) { this.pct = v; this.draw(); } }
@@ -403,6 +418,12 @@ class MachineLED {
     this.d.clear(LED_BG);
     const r = () => String(Math.floor(Math.random() * 10));
     const crazy = this.crazy > 0, blank = crazy && Math.floor(this.t * 14) % 2 === 0;
+    if (this.test) {                                           // 부팅: "8888888"
+      drawSegTextLayers(bg.ctx, fg.ctx, '88', 6, 4, 12, 20, 3, 3);
+      drawSegTextLayers(bg.ctx, fg.ctx, '88888', 44, 4, 12, 20, 3, 3);
+      this.d.flush();
+      return;
+    }
     drawSegTextLayers(bg.ctx, fg.ctx, crazy ? r() + r() : padNum(this.spins, 2), 6, 4, 12, 20, 3, 3, blank);
     bg.ctx.fillStyle = '#2a1a0e'; bg.ctx.fillRect(36, 3, 1, 22);
     const drawNum = (str, right) => {
@@ -594,6 +615,22 @@ export function buildSlotMachine() {
     }
   }
 
+  // 빨간 버튼 위 작은 LED 명판: 저장된 진행이 있으면 "CONTINUE"
+  const cont = makeDisplay(104, 20, 0.32, 0.32 * 20 / 104);
+  cont.group.position.set(0.19, 0.925, 0.142);
+  g.add(cont.group);
+  cont.setAction('spin:button');
+  targets.push(...cont.meshes);
+  cont.group.visible = false;
+  function setContinue(on) {
+    cont.group.visible = on;
+    if (!on) return;
+    cont.clear(LED_BG);
+    drawText(cont.fg.ctx, 'CONTINUE', 52, 3, 2, LED_ON, 'center');
+    cont.flush();
+  }
+  const setScreenGain = v => { scr.material.uniforms.uGain.value = v; };
+
   const cabBase = cab.color.clone(), sideBase = cabSide.color.clone(), YEL = new THREE.Color(0xe8b818);
   /** t: 0..1 — 기계 앞판이 노랗게 물든 정도 */
   function setStage(t) {
@@ -602,7 +639,7 @@ export function buildSlotMachine() {
   }
 
   return {
-    group: g, targets, screen, led, glow, setCharms, spawnCoins, update, setStage,
+    group: g, targets, screen, led, glow, setCharms, spawnCoins, update, setStage, setContinue, setScreenGain,
     pullLever() { lever.pulling = 0.14; lever.vel = 0; },
     pressButton() { pressT = 0.15; },
     plaques,

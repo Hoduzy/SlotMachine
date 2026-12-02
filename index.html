@@ -79,6 +79,31 @@
   @keyframes pop { from { transform: translate(-50%, -50%) scale(.35); } to { transform: translate(-50%, -50%) scale(1); } }
   @keyframes shake { 20% { margin-left: -8px; } 40% { margin-left: 8px; } 60% { margin-left: -5px; } 80% { margin-left: 5px; } }
   #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }
+  /* 타이틀·오프닝 */
+  body.cine #hud-info, body.cine #btn-help, body.cine .nav, body.cine #sub { display: none; }
+  body.cine.cine-look .nav { display: block; }
+  #hint:empty { display: none; }
+  .nav.blink { animation: navblink .5s steps(2) infinite; }
+  @keyframes navblink { 50% { background: #5a3008cc; color: #ffd23a; border-color: #ffd23a; } }
+  .lid { position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 7; pointer-events: none; }
+  #lid-top { top: 0; } #lid-bot { bottom: 0; }
+  #dialog { position: fixed; left: 50%; bottom: max(28px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 760px);
+    background: #050504e6; border: 1px solid #3a2a18; padding: 16px 20px 22px; z-index: 9; pointer-events: none; display: none; }
+  #dialog.show { display: block; }
+  #dialog-text { color: #e0c890; font-size: clamp(17px, 2.6vw, 24px); letter-spacing: 1px; min-height: 1.5em; text-shadow: 0 0 6px #ff6a0055; }
+  #dialog-next { position: absolute; right: 14px; bottom: 6px; color: #d9822b; font-size: 13px; opacity: 0; }
+  #dialog-next.show { opacity: 1; animation: navblink 1s steps(2) infinite; }
+  #skip { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 12; display: none;
+    background: #000a; color: #8d937b; border: 1px solid #363d2f; padding: 6px 12px; font-size: 12px; letter-spacing: 2px; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none; }
+  #skip.show { display: block; }
+  #skip-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #d9822b55; pointer-events: none; }
+  #skip span { position: relative; }
+  #screen.gameover { background: #000; }
+  #screen.gameover .card { background: transparent; border: 0; }
+  #screen.gameover .card { max-width: 920px; }
+  .go-title { white-space: nowrap; color: #cc2a1d; font-size: clamp(36px, 9vw, 92px); letter-spacing: 6px; margin: 0 0 6px; text-shadow: 0 0 18px #cc2a1d66; }
+  .go-deadline { color: #d9822b; font-size: clamp(18px, 3vw, 26px); margin: 4px 0 16px; letter-spacing: 3px; }
   #fallback { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 20px; }
 </style>
 </head>
@@ -98,6 +123,10 @@
 <div id="againtext" class="pinktext">다시!</div>
 <div id="yflash"></div>
 <div id="sub" class="sub"></div>
+<div id="lid-top" class="lid"></div>
+<div id="lid-bot" class="lid"></div>
+<div id="dialog"><div id="dialog-text"></div><div id="dialog-next">탭 ▶</div></div>
+<button id="skip" aria-label="길게 눌러 건너뛰기"><div id="skip-fill"></div><span>SKIP ▶▶</span></button>
 
 <div id="panel" class="overlay"><div class="card" id="panel-body"></div></div>
 <div id="screen" class="overlay"><div class="card" id="screen-body"></div></div>
