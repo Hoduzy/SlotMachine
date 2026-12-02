@@ -127,7 +127,7 @@ function buildATM(scene) {
   g.add(glow);
 
   return {
-    group: g, targets,
+    group: g, targets, keys,
     draw(remain, deposited, debt, roundsLeft) {
       const { bg, fg } = scr;
       scr.clear(LED_BG);
@@ -223,7 +223,7 @@ function buildShelf(scene) {
 
   let t = 0;
   return {
-    group: g, targets,
+    group: g, targets, items,
     render(state, game) {
       const open = state.phase === 'shop' && state.shop;
       closed.mesh.visible = !open;
@@ -286,7 +286,7 @@ function buildPhone(scene) {
   scene.add(bulbLight);
   let ring = 0, t = 0;
   return {
-    group: g, targets: [hit],
+    group: g, targets: [hit], prop: phone,
     setRinging(on) { ring = on ? 1 : 0; },
     update(dt) {
       t += dt;
@@ -417,6 +417,11 @@ export function buildRoom(scene) {
   scene.fog = new THREE.Fog(0x0a0b09, 2.2, 5.5);
   scene.background = new THREE.Color(0x0a0b09);
   const targets = [...machine.targets, ...atm.targets, ...shelf.targets, ...phone.targets, ...table.targets];
+  /** 상호작용 외곽선: 액션 이름 → 외곽선을 그릴 메시들 (전화기는 보이지 않는 판정 상자 대신 실제 모델) */
+  const meshesFor = action => {
+    if (action === 'phone') { const out = []; phone.prop.traverse(o => { if (o.isMesh && o.visible) out.push(o); }); return out; }
+    return targets.filter(t => t.userData.action === action && t.visible);
+  };
   const focus = { machine: machine.group, atm: atm.group, phone: phone.group, shelf: shelf.group };
-  return { light, machine, atm, shelf, phone, table, trapdoor, clutter, targets, focus };
+  return { light, machine, atm, shelf, phone, table, trapdoor, clutter, targets, focus, meshesFor };
 }

@@ -1,7 +1,7 @@
 // 실행: node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, defaultMods, anticipation, buildWeights, rollGrid } from '../js/slot.js';
+import { evaluate, defaultMods, anticipation, buildWeights, rollGrid, skullChance } from '../js/slot.js';
 import { baseDebt } from '../js/config.js';
 import { Game } from '../js/game.js';
 
@@ -264,4 +264,76 @@ test('저장/불러오기 왕복 + 저장소 실패에도 진행', () => {
   // Storage 모듈은 try/catch로 감싸지만 여기선 Game 자체도 견디는지 확인
   const g3 = new Game({ storage: { ...broken, save() { try { throw new Error(); } catch (e) { return false; } } } });
   g3.newGame(); g3.chooseRound('many'); assert.ok(g3.spin());
+});
+
+// ── 해골 확률 / "다시!" ───────────────────────────────────
+test('skullChance: 이항분포 P(해골>=3) — 기본 5/100, 가중치 변화 반영', () => {
+  const p = 0.05, n = 15;
+  let below = 0, c = 1;
+  for (let i = 0; i < 3; i++) { below += c * p ** i * (1 - p) ** (n - i); c = c * (n - i) / (i + 1); }
+  assert.ok(Math.abs(skullChance(buildWeights()) - (1 - below)) < 1e-12);
+  assert.ok(skullChance(buildWeights()) > 0.03 && skullChance(buildWeights()) < 0.04);
+  assert.ok(skullChance(buildWeights({ skull: 2 })) > skullChance(buildWeights()));   // 해골 가중치 ↑ → 확률 ↑
+  assert.equal(skullChance({ ...buildWeights(), skull: 0 }), 0);
+  const g = new Game({ rng: seeded(2) }); g.newGame();
+  const before = g.bustChance(); g.addCharm('moth');                                 // 보석 가중치 +5 → 해골 비율 ↓
+  assert.ok(g.bustChance() < before);
+});
+
+const ROW = grid(`
+    C C C L B
+    B L B L B
+    L B L B L`);
+
+test('다시!: 확률 계산 (태엽 필요, 메트로놈 +15%, 태엽 중첩)', () => {
+  const g = new Game({ rng: seeded(4) }); g.newGame();
+  assert.equal(g.againChance(), 0);
+  g.addCharm('metronome'); assert.equal(g.againChance(), 0);          // 태엽 없이는 작동 안 함
+  g.addCharm('gear'); assert.ok(Math.abs(g.againChance() - 0.40) < 1e-9);
+  g.addCharm('gear'); assert.ok(Math.abs(g.againChance() - 0.65) < 1e-9);
+});
+
+test('다시!: 발동할 때마다 모든 패턴 재평가 ×1.5 누적, 최대 9회', () => {
+  const g = new Game({ rng: () => 0 }); g.newGame();                   // rng=0 → 항상 발동
+  g.addCharm('gear'); g.chooseRound('many');
+  g.forceNextGrid(ROW);
+  const r = g.spin();
+  assert.equal(r.againCount, 9);
+  assert.equal(r.evaluations.length, 10);
+  let sum = 0;
+  r.evaluations.forEach((e, k) => { assert.equal(e.wins[0].amount, Math.round(2 * 1.5 ** k)); sum += Math.round(2 * 1.5 ** k); });
+  assert.equal(r.payout, sum);
+  assert.equal(g.state.wallet, 2 + sum);
+});
+
+test('다시!: 확률 실패 시 중단 / 당첨 없으면 발동 안 함 / 해골 3개면 발동 안 함', () => {
+  const seq = [0, 0, 0.9];                                           // 두 번 발동 후 실패
+  const g = new Game({ rng: () => (seq.length ? seq.shift() : 0.9) }); g.newGame();
+  g.addCharm('gear'); g.chooseRound('many'); g.forceNextGrid(ROW);
+  assert.equal(g.spin().againCount, 2);
+  const g2 = new Game({ rng: () => 0 }); g2.newGame(); g2.addCharm('gear'); g2.chooseRound('many');
+  g2.forceNextGrid(grid(`
+    C L B G 7
+    L B G 7 C
+    B G 7 C L`));
+  assert.equal(g2.spin().againCount, 0);
+  const g3 = new Game({ rng: () => 0 }); g3.newGame(); g3.addCharm('gear'); g3.chooseRound('many');
+  g3.forceNextGrid(grid(`
+    K K K X X
+    L B L X B
+    B L B L C`));
+  const r3 = g3.spin();
+  assert.equal(r3.againCount, 0); assert.equal(r3.payout, 0);
+});
+
+test('다시!: 부두 인형이 막아 준 스핀은 재평가도 이어진다', () => {
+  const g = new Game({ rng: () => 0 }); g.newGame();
+  g.addCharm('gear'); g.addCharm('voodoo'); g.chooseRound('many');
+  g.forceNextGrid(grid(`
+    K K K X X
+    L B L X B
+    B L B L C`));
+  const r = g.spin();
+  assert.equal(r.protectedByVoodoo, true);
+  assert.equal(r.againCount, 9);
 });

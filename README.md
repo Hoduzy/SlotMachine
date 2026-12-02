@@ -22,6 +22,14 @@ python3 -m http.server 8000     # → http://localhost:8000
 - 3D 화면에서는 브라우저 콘솔에서 `game`, `ui` 객체로 상태 확인 가능
 - 스페이스바 = 레버
 
+## 연출 요약 (3D)
+- **릴 창**: 칸 배경은 거의 검정, 심볼은 채도 높은 32x32 픽셀 아트(자체 발광, 팔레트·디더링 제외), 굵은 주황 테두리.
+- **LED**: 왼쪽 남은 스핀 / 오른쪽 해골 아이콘 + "이번 스핀에 해골 3개 이상일 확률(%)". 부적·거래로 가중치가 바뀌면 즉시 갱신. (지갑 코인은 상단 HTML 줄에 표시)
+- **당첨 평가**: 패턴을 하나씩 — 가로 노랑 / 세로 하늘색 / V·역V 분홍 / 잭팟 흰색 테두리 + 0.4초 금색 도형 + 분홍 당첨금 팝업 + 쌓이는 파티클(최대 400개). 이어질수록 음높이↑ 속도↑.
+- **다시!**: 부적 `녹슨 태엽`(25%, 중첩) / `금 간 메트로놈`(+15%) — 평가 후 확률로 모든 패턴을 한 번 더 평가, 재평가마다 당첨금 ×1.5 누적, 연쇄 최대 9회.
+- **연출 단계**: 한 스핀 누적 당첨금이 빚의 10/20/50/100% 를 넘으면 `잭팟` → `대단한` → `엄청난` → `굉장한 잭팟`. 카메라 접근(최대 20%), 앞판 노랗게, 빨간 별이 화면 전체로. 최종 단계는 0.3초 샛노란 번쩍임 후 1초에 걸쳐 원위치.
+- **상호작용 강조**: 레버·빨간 버튼·선반 부적·ATM·전화기는 커서/손가락이 올라가거나 지금 조작 가능하면 노란(#ffd23a) 외곽선이 빛난다.
+
 ## 테스트
 ```
 node --test tests/*.test.mjs     # 또는 npm test
@@ -41,6 +49,7 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/ui3d.js` | 3D 화면 컨트롤러: 시점 드래그, 탭 레이캐스트, 스핀 연출, 자막/패널 |
 | `js/render/ps1.js` | 저해상도(짧은 변 360px) 렌더 타깃 + 정점 스내핑 + 16색 팔레트·Bayer 디더·노이즈·비네팅. 알파 마커 3단계: 일반 / 화면 요소(최대 밝기 = LED 글자의 60%) / 글자 획(팔레트·디더링 제외) |
 | `js/render/display.js` | 2레이어 디스플레이: 배경(팔레트·디더링) + 글자 획(후처리 제외, LED/ATM 숫자·버튼 라벨만) |
+| `js/audio.js` | 효과음 (assets/sounds/*.mp3 가 있으면 사용, 없으면 Web Audio 합성) |
 | `js/render/pixfont.js` | 5x7 비트맵 픽셀 폰트 (3D 안의 글자는 전부 이걸로, 한글 없음) |
 | `js/icons.js` | 릴 심볼·부적 32x32 픽셀 아트 (색 3~4개 + 1px 갈색 외곽선). `assets/images/` 에 png 가 있으면 그걸로 교체 |
 | `js/render/textures.js` | 텍스처 로더 (파일 → 없으면 절차적 노이즈), NearestFilter |
@@ -56,7 +65,7 @@ assets/images/symbols/cherry.png  lemon / bell / gem / seven / key / skull
 assets/images/charms/<id>.png     rabbit eye spoon lottery tooth voodoo pocketwatch card moth cap wristwatch candle
 assets/models/<table|chair|ashtray|cigarette|pillbottle|coffeemug|newspaper|phone|bulb|fluorescent|box01|box02|trashbag|beercan>.glb
 assets/textures/<wall_concrete|floor_concrete|metal_rust|...>.png   (목록은 js/render/textures.js 의 PROCEDURAL)
-assets/sounds/*.mp3               (3단계)
+assets/sounds/<pattern|coin|again|stage|flash|whoosh>.mp3   (없으면 합성음)
 ```
 
 파일을 지우면 자동으로 코드 생성본으로 돌아갑니다. 출처·라이선스는 `assets/CREDITS.md`.

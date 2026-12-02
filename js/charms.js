@@ -15,6 +15,8 @@ export const CHARMS = {
   moth:       { name: '병 속 나방',     price: 12, desc: '보석 가중치 +5' },
   cap:        { name: '녹슨 병뚜껑',    price: 10, desc: '라운드마다 코인 +2. 기한을 넘길 때마다 효과 +1' },
   wristwatch: { name: '고장 난 손목시계', price: 16, desc: '라운드 시작 보너스 코인 ×2' },
+  gear:       { name: '녹슨 태엽',     price: 20, desc: '스핀 평가가 끝나면 25% 확률로 "다시!" — 모든 당첨 패턴을 한 번 더 평가(당첨금 ×1.5씩, 연쇄 최대 9회)' },
+  metronome:  { name: '금 간 메트로놈', price: 12, desc: '"다시!" 발동 확률 +15% (녹슨 태엽이 있어야 작동)' },
   candle:     { name: '초 토막',        price: 30, desc: '트랩도어가 열려도 한 번 살아남는다. 사용 후 파괴' },
 };
 

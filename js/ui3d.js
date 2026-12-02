@@ -10,12 +10,16 @@ import { CHARMS } from './charms.js';
 import { DEAL_MAP, dealText } from './deals.js';
 import { PS1Pipeline } from './render/ps1.js';
 import { buildRoom } from './render/room.js';
+import { particleSprites } from './render/machine.js';
+import { fmtNum } from './render/pixfont.js';
+import * as audio from './audio.js';
 
 const $ = s => document.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const QUARTER = Math.PI / 2;
 const EYE = new THREE.Vector3(0, 1.2, 0.3);
+const DOLLY_FOCUS = new THREE.Vector3(0, 1.2, -0.85);   // 연출 단계에서 카메라가 다가가는 지점 (릴 창 앞)
 const FACING = ['슬롯머신', 'ATM', '전화기', '선반'];   // yaw 0, +90(왼), 180, -90(오른)
 
 export class UI3D {
@@ -47,6 +51,10 @@ export class UI3D {
     this.flick = { light: 1, t: 0, next: 2 };
     this.flash = { color: null, t: 0 };
     this.raycaster = new THREE.Raycaster();
+    this.fx = { dolly: 0, dollyT: 0, tint: 0, tintT: 0, stars: 0, rate: 1.2, acc: 0 };   // 연출 단계 효과 (카메라 접근 / 앞판 노랗게 / 별)
+    this.stage = { level: -1, ratio: 0, done: false };
+    this.starList = [];
+    this.hover = null; this.press = null; this.outlineKey = ''; this.outlineN = 0;
 
     this.bindInput();
     this.bindHud();
@@ -136,11 +144,14 @@ export class UI3D {
       if (p) return; // 멀티터치 무시
       p = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), drag: false, vx: 0, lt: performance.now() };
       c.setPointerCapture(e.pointerId);
+      audio.unlock();
+      this.press = this.pickAction(e.clientX, e.clientY);      // 손가락이 닿은 오브젝트는 노랗게 빛난다
     });
     c.addEventListener('pointermove', e => {
+      if (!p && e.pointerType === 'mouse') { this.hover = this.pickAction(e.clientX, e.clientY); return; }   // 커서가 올라간 오브젝트
       if (!p || e.pointerId !== p.id) return;
       const dx = e.clientX - p.lx, dy = e.clientY - p.ly;
-      if (!p.drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) p.drag = true;
+      if (!p.drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { p.drag = true; this.press = null; }
       if (p.drag && !this.fall) {
         const k = 2.4 / Math.max(window.innerWidth, 400);
         this.yaw += dx * k * 1.2;
@@ -153,8 +164,10 @@ export class UI3D {
       }
       p.lx = e.clientX; p.ly = e.clientY;
     });
+    c.addEventListener('pointerleave', () => { this.hover = null; });
     const end = e => {
       if (!p || e.pointerId !== p.id) return;
+      this.press = null;
       if (!p.drag && performance.now() - p.t < 600) this.tap(e.clientX, e.clientY);
       else if (p.drag) {
         // 손을 떼면 가까운 방향으로 부드럽게 스냅 (빠르게 튕기면 다음 방향)
@@ -165,8 +178,9 @@ export class UI3D {
       p = null;
     };
     c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', e => { if (p && p.drag) { this.targetYaw = Math.round(this.yaw / QUARTER) * QUARTER; if (!this.lockPitch) this.targetPitch = 0; } p = null; });
+    c.addEventListener('pointercancel', e => { this.press = null; if (p && p.drag) { this.targetYaw = Math.round(this.yaw / QUARTER) * QUARTER; if (!this.lockPitch) this.targetPitch = 0; } p = null; });
     window.addEventListener('keydown', e => {
+      audio.unlock();
       if (e.code === 'Space') { e.preventDefault(); if (this.panelOpen()) return; this.doSpin('button'); }
       if (e.code === 'ArrowLeft') this.turn(1);
       if (e.code === 'ArrowRight') this.turn(-1);
@@ -176,12 +190,16 @@ export class UI3D {
   turn(dir) { this.targetYaw = Math.round(this.targetYaw / QUARTER) * QUARTER + dir * QUARTER; this.targetPitch = 0; }
   facing() { const i = ((Math.round(this.targetYaw / QUARTER) % 4) + 4) % 4; return FACING[i]; }
 
-  tap(cx, cy) {
-    if (this.fall || this.panelOpen()) return;
+  pickHit(cx, cy) {
     const ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.room.targets, false);
-    const hit = hits.find(h => h.object.userData.action);
+    return this.raycaster.intersectObjects(this.room.targets, false).find(h => h.object.userData.action && h.object.visible) || null;
+  }
+  pickAction(cx, cy) { if (this.fall || this.panelOpen()) return null; const h = this.pickHit(cx, cy); return h ? h.object.userData.action : null; }
+
+  tap(cx, cy) {
+    if (this.fall || this.panelOpen()) return;
+    const hit = this.pickHit(cx, cy);
     if (!hit) return;
     const a = hit.object.userData.action;
     if (a.startsWith('spin:')) this.doSpin(a.slice(5));
@@ -308,6 +326,8 @@ export class UI3D {
     if (s.phase === 'phone') { this.say('전화가 울리고 있다. 뒤를 봐라.'); return; }
     if (!g.canSpin()) return;
     this.busy = true;
+    this.resetFx(); this.machine.led.clearTotal();
+    audio.unlock(); audio.play('whoosh');
     this.targetYaw = Math.round(this.targetYaw / (Math.PI * 2)) * Math.PI * 2; // 머신 쪽으로
     await sleep(160);
     const peeked = !!s.peek;
@@ -330,7 +350,7 @@ export class UI3D {
       this.screen.tenseCol = -1;
       await sleep(last ? 260 : 190);
     }
-    await this.showWins(res);
+    await this.presentResult(res);
     this.display = null;
     this.busy = false;
     this.sync();
@@ -342,57 +362,107 @@ export class UI3D {
     }
   }
 
-  async showWins(res) {
+  // ── 결과 연출 ────────────────────────────────────────────
+  // 스핀이 멈추면 당첨 패턴을 하나씩 순서대로 보여준다(테두리 색·금색 도형·분홍 당첨금·파티클·효과음).
+  // 패턴이 이어질수록 음높이가 오르고 표시 속도가 조금씩 빨라진다. "다시!" 가 발동하면 모든 패턴을 한 번 더.
+  // 한 스핀의 누적 당첨금이 빚의 10/20/50/100% 를 넘으면 연출 단계가 오른다.
+  async presentResult(res) {
+    const g = this.game, s = g.state, reel = this.screen;
+    const debt = Math.max(1, s.debt);
     const nullified = res.bust && !res.protectedByVoodoo;
-    const per = Math.max(320, Math.min(700, 2800 / Math.max(1, res.wins.length)));
-    let total = 0;
-    for (let i = 0; i < res.wins.length; i++) {
-      const w = res.wins[i];
-      this.screen.hits = new Set(w.cells.map(([r, c]) => r + ',' + c));
-      total += w.amount;
-      const gm = this.game.state.mods.globalMult;
-      this.say(`${w.name} · ${SYMBOLS[w.symbol].name} ${w.value}×${w.mult}${gm !== 1 ? '×' + (+gm.toFixed(2)) : ''} = +${w.amount}   [${total}]`, 'win' + Math.min(i, 5));
-      this.machine.glow.intensity = 1.2 + i * 0.25;
-      if (w.type === 'jackpot') this.jackpotScene();
-      await sleep(per);
+    let cum = 0, idx = 0, shown = res.walletBefore;
+    this.stage = { level: -1, ratio: 0, done: false };
+    this.fx.rate = 1.2;
+
+    if (!nullified) {
+      for (const ev of res.evaluations) {
+        if (ev.k > 0) await this.againBeat(ev.k);
+        for (const w of ev.wins) {
+          audio.play('pattern', { step: idx });
+          reel.showShape(w); reel.addBorder(w); reel.popup('+' + fmtNum(w.amount));
+          reel.spawnWin(w, 1 + Math.min(1, ev.k * 0.12));
+          this.machine.spawnCoins(Math.min(6, 2 + Math.floor(w.amount / 25)));
+          cum += w.amount; shown += w.amount; this.display.wallet = shown; this.updateHud();
+          this.bumpStage(cum / debt);
+          if (w.type === 'jackpot') this.jackpotScene();
+          idx++;
+          await sleep(Math.max(430, 820 * Math.pow(0.92, idx)));
+        }
+      }
     }
-    this.screen.hits = null;
-    this.machine.glow.intensity = 0.5;
-    if (res.toothBonus) { this.say(`썩은 이빨 · 해골 ${res.skulls}개 = +${res.toothBonus}`); await sleep(500); }
+    reel.setAgain(0);
+    if (res.toothBonus && !nullified) { this.say(`썩은 이빨 · 해골 ${res.skulls}개 = +${res.toothBonus}`); await sleep(500); }
     if (res.skulls >= 3) {
-      this.screen.skullHits = new Set();
-      res.grid.forEach((row, r) => row.forEach((s, c) => { if (s === 'skull') this.screen.skullHits.add(r + ',' + c); }));
+      reel.skullHits = new Set();
+      res.grid.forEach((row, r) => row.forEach((sym, c) => { if (sym === 'skull') reel.skullHits.add(r + ',' + c); }));
       if (nullified) { this.redFlash(1.0); this.say(`해골 ${res.skulls}개. 당첨이 사라졌다.`, 'bad'); }
       else this.say(`해골 ${res.skulls}개… 부두 인형이 대신 찔렸다.`, 'good');
       await sleep(1000);
-      this.screen.skullHits = null;
+      reel.skullHits = null;
     }
     if (res.lost) {
       this.redFlash(1.2); this.shake(0.05, 0.5);
       this.say(`해골 ${res.skulls}개! 지갑의 절반 -${res.lost}¢`, 'bad');
-      await this.countLED(res.walletBefore, res.walletBefore - res.lost, 500);
-      this.display.wallet = res.walletBefore - res.lost;
-      await sleep(500);
+      await sleep(700);
     }
+    this.display.wallet = res.walletAfter; this.updateHud();
+    if (res.payout >= 30 || res.jackpot) this.shake(0.025 + Math.min(0.05, res.payout / 4000), 0.6);
+    // 연출이 끝난 뒤: 릴 창 중앙에 최종 합계(큰 주황 숫자), LED 에는 잠깐 "+합계"
     if (res.payout > 0) {
-      if (res.payout >= 30 || res.jackpot) this.shake(0.025 + Math.min(0.05, res.payout / 4000), 0.6);
-      this.machine.spawnCoins(Math.min(40, 3 + Math.floor(res.payout / 3)));
-      await this.countLED(this.display.wallet, res.walletAfter, Math.min(1400, 300 + res.payout * 8));
-      this.say(`+${res.payout}¢` + (res.keyTicket ? ' · 열쇠: 무료 새로고침권 +1' : ''), 'good');
+      reel.setTotal(res.payout); this.machine.led.showTotal(res.payout, 2.8);
+      this.say(`+${fmtNum(res.payout)}¢` + (res.againCount ? ` (다시! ×${res.againCount})` : '') + (res.keyTicket ? ' · 열쇠: 무료 새로고침권 +1' : ''), 'good');
     } else if (!res.skulls || !nullified) this.say('꽝.');
+    if (!this.stage.done) { this.fx.dollyT = 0; this.fx.tintT = 0; this.fx.stars = 0; this.fx.rate = 1.5; }
+    await sleep(this.stage.level >= 0 ? 900 : 200);
+    this.hideStageText();
   }
 
-  countLED(from, to, ms) {
-    return new Promise(resolve => {
-      const t0 = performance.now();
-      const f = () => {
-        const k = Math.min(1, (performance.now() - t0) / ms);
-        this.display.wallet = Math.round(from + (to - from) * k);
-        this.machine.led.set(this.game.state.spinsLeft, this.display.wallet);
-        if (k < 1) requestAnimationFrame(f); else resolve();
-      };
-      f();
-    });
+  /** "다시!" — 분홍 큰 글씨 + 그리드 가운데 반복 횟수 카운터, 모든 패턴 테두리를 지우고 다시 보여준다 */
+  async againBeat(k) {
+    this.screen.clearBorders(); this.screen.setAgain(k);
+    audio.play('again', { step: k });
+    const el = $('#againtext');
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 750);
+    await sleep(780);
+  }
+
+  static STAGE_TEXT = ['잭팟', '대단한 잭팟', '엄청난 잭팟', '굉장한 잭팟'];
+  /** ratio = 이번 스핀 누적 당첨금 / 빚. 10% → 잭팟, 20% → 대단한, 50% → 엄청난, 100% → 굉장한(최종 단계) */
+  bumpStage(ratio) {
+    const st = this.stage;
+    st.ratio = ratio;
+    const level = ratio >= 1 ? 3 : ratio >= 0.5 ? 2 : ratio >= 0.2 ? 1 : ratio >= 0.1 ? 0 : -1;
+    if (!st.done) this.fx.dollyT = 0.2 * Math.min(1, ratio);          // 카메라가 천천히 다가감 (최대 20%)
+    if (level <= st.level) return;
+    st.level = level;
+    this.showStageText(UI3D.STAGE_TEXT[level]);
+    audio.play('stage', { step: level });
+    if (level >= 1 && !st.done) { this.fx.tintT = level / 3; this.fx.stars = [0, 8, 16, 30][level]; }
+    if (level === 3) this.finalStage();
+  }
+
+  /** 최종 단계: 0.3초 샛노랗게 번쩍이고, 1초에 걸쳐 원래 어두운 방/카메라로 돌아온다 */
+  finalStage() {
+    this.stage.done = true;
+    audio.play('flash');
+    const el = $('#yflash');
+    el.style.transition = 'none'; el.style.opacity = '1';
+    clearTimeout(this._flashT);
+    this._flashT = setTimeout(() => { el.style.transition = 'opacity 1s ease-out'; el.style.opacity = '0'; }, this.debugHoldFlash ? 1e9 : 300);
+    this.shake(0.05, 0.8);
+    this.fx.tintT = 0; this.fx.dollyT = 0; this.fx.stars = 0; this.fx.rate = 4;
+  }
+
+  showStageText(txt) {
+    const el = $('#stagetext');
+    el.textContent = txt;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
+  hideStageText() { $('#stagetext').classList.remove('show'); }
+  resetFx() {
+    this.fx.dollyT = 0; this.fx.tintT = 0; this.fx.stars = 0; this.fx.rate = 3;
+    this.hideStageText(); $('#againtext').classList.remove('show');
   }
 
   // ── 연출 ────────────────────────────────────────────────
@@ -430,7 +500,8 @@ export class UI3D {
     const g = this.game, s = g.state;
     if (!s) return;
     const wallet = this.display ? this.display.wallet : s.wallet;
-    this.machine.led.set(s.spinsLeft, wallet);
+    this.machine.led.setSpins(s.spinsLeft);
+    this.machine.led.setSkull(g.bustChance());          // 부적/거래로 가중치가 바뀌면 즉시 갱신
     this.machine.setCharms(s.charms);
     if (!this.busy) {
       if (s.phase === 'choose') this.screen.setMode('choose', g.roundOptions());
@@ -449,8 +520,15 @@ export class UI3D {
     this.room.phone.setRinging(s.phase === 'phone' && !this.phoneTalk);
     if (s.phase !== 'gameover' && !this.fall) this.room.trapdoor.setOpen(0);
     this.danger = g.isDanger();
-    $('#hud-info').textContent = `기한 ${s.deadline + 1} · 라운드 ${Math.min(s.round, 3)}/3 · 빚 ${Math.max(0, s.debt - s.deposited)}¢`;
+    this.updateHud();
     this.updateHint();
+  }
+
+  updateHud() {
+    const s = this.game.state;
+    if (!s) return;
+    const wallet = this.display ? this.display.wallet : s.wallet;
+    $('#hud-info').textContent = `기한 ${s.deadline + 1} · 라운드 ${Math.min(s.round, 3)}/3 · 빚 ${fmtNum(Math.max(0, s.debt - s.deposited))}¢ · 지갑 ${fmtNum(wallet)}¢`;
   }
 
   /** 상단 HTML 안내줄 — 3D 오브젝트에는 한글을 쓰지 않고 설명은 전부 여기에 */
@@ -474,6 +552,63 @@ export class UI3D {
     $('#hint').textContent = `[${face}] ${t}`;
   }
 
+  // ── 상호작용 강조 (노란 외곽선) ──────────────────────────
+  /** 현재 조작 가능한 오브젝트들의 액션 이름 */
+  operable() {
+    const g = this.game, s = g.state, a = new Set();
+    if (!s || this.busy || this.fall || this.panelOpen() || $('#screen').classList.contains('open')) return a;
+    if (s.phase === 'spin' && g.canSpin()) { a.add('spin:lever'); a.add('spin:button'); }
+    else if (s.phase === 'shop' && s.shop) {
+      a.add('spin:lever'); a.add('spin:button'); a.add('shop:refresh');
+      s.shop.stock.forEach((it, i) => { if (!it.sold) a.add('shop:' + i); });
+    } else if (s.phase === 'choose') a.add('screen');
+    if (s.phase !== 'gameover' && g.depositable() > 0) for (const k of ['1', '5', '10', 'all']) a.add('atm:' + k);
+    if (s.phase === 'phone' && !this.phoneTalk) a.add('phone');
+    return a;
+  }
+  updateOutline(force = false) {
+    const acts = this.operable();
+    if (this.hover) acts.add(this.hover);
+    if (this.press) acts.add(this.press);
+    const key = [...acts].sort().join('|');
+    if (!force && key === this.outlineKey) return;
+    this.outlineKey = key;
+    const meshes = [];
+    for (const a of acts) meshes.push(...this.room.meshesFor(a));
+    this.pipeline.setOutline(meshes);
+  }
+
+  // ── 화면 전체로 날아다니는 빨간 별 (연출 단계 ≥ 1) ─────────
+  updateStars(dt) {
+    const cv = $('#stars');
+    const w = Math.ceil(window.innerWidth / 4), h = Math.ceil(window.innerHeight / 4);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const x = cv.getContext('2d');
+    x.imageSmoothingEnabled = false;
+    if (this.fx.stars > 0) {                       // 릴 창 중심에서 사방으로 발사
+      this.fx.acc += this.fx.stars * dt;
+      const o = this.machine.group.localToWorld(new THREE.Vector3(0, 1.25, 0.15)).project(this.camera);
+      const sx = (o.x + 1) / 2 * w, sy = (1 - o.y) / 2 * h;
+      while (this.fx.acc >= 1) {
+        this.fx.acc -= 1;
+        const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 130;
+        this.starList.push({ x: sx, y: sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0, max: 1.6 + Math.random() * 1.2 });
+      }
+    }
+    if (!this.starList.length) { if (cv._dirty) { x.clearRect(0, 0, w, h); cv._dirty = false; } return; }
+    x.clearRect(0, 0, w, h);
+    cv._dirty = true;
+    const star = particleSprites().star;
+    this.starList = this.starList.filter(p => {
+      p.life += dt; p.vy += 60 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.life > p.max || p.x < -8 || p.x > w + 8 || p.y > h + 8) return false;
+      x.globalAlpha = Math.min(1, (p.max - p.life) * 2);
+      x.drawImage(star, Math.round(p.x - 3), Math.round(p.y - 3));
+      return true;
+    });
+    x.globalAlpha = 1;
+  }
+
   // ── 프레임 ──────────────────────────────────────────────
   frame() {
     const dt = Math.min(0.05, this.clock.getDelta());
@@ -486,6 +621,12 @@ export class UI3D {
     this.camera.position.copy(pose.pos);
     this.camera.fov = pose.fov;
     this.camera.updateProjectionMatrix();     // 시야각·화면 비율 변경 즉시 반영
+    // 연출 단계: 카메라가 슬롯머신 쪽으로 천천히 다가가고(최대 20%), 기계 앞판이 노랗게 물든다
+    const fk = 1 - Math.exp(-dt * this.fx.rate);
+    this.fx.dolly += (this.fx.dollyT - this.fx.dolly) * fk;
+    this.fx.tint += (this.fx.tintT - this.fx.tint) * fk;
+    if (this.fx.dolly > 0.0005) this.camera.position.lerp(DOLLY_FOCUS, this.fx.dolly * Math.max(0, Math.cos(this.yaw)));
+    this.machine.setStage(this.fx.tint);
     if (this.shakeT > 0) {
       this.shakeT -= dt;
       const a = this.shakeAmp * Math.max(0, this.shakeT);
@@ -501,6 +642,8 @@ export class UI3D {
       this.pipeline.uniforms.uFade.value = Math.min(1, this.fall.t / 1.4);
     }
     this.updateLight(dt, t);
+    if ((this.frameN = (this.frameN || 0) + 1) % 30 === 0) this.updateOutline(true); else this.updateOutline();
+    this.updateStars(dt);
     this.machine.update(dt);
     this.room.atm.update(dt);
     this.room.shelf.update(dt);

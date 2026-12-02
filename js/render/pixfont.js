@@ -51,6 +51,8 @@ const RAW = {
   '=': '...../...../#####/...../#####/...../.....',
   '<': '...#./..#../.#.../#..../.#.../..#../...#.',
   '>': '.#.../..#../...#./....#/...#./..#../.#...',
+  ',': '...../...../...../...../.##../..#../.#...',
+  '%': '##..#/##.#./...#./..#../.#.../.#.##/#..##',
 };
 const GLYPH = {};
 for (const k of Object.keys(RAW)) GLYPH[k] = RAW[k].split('/');
@@ -92,3 +94,16 @@ export function frameRect(ctx, X, Y, W, H, t, color) {
   ctx.fillRect(X, Y, W, t); ctx.fillRect(X, Y + H - t, W, t);
   ctx.fillRect(X, Y, t, H); ctx.fillRect(X + W - t, Y, t, H);
 }
+
+/** 외곽선 텍스트 (굵은 숫자용): outline 색으로 t px 번진 뒤 fill 로 덮는다. 굵게 하려면 bold=true */
+export function drawTextOutlined(ctx, str, x, y, s, fill, outline, align = 'left', t = 1, bold = false) {
+  for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) {
+    if (dx || dy) drawText(ctx, str, x + dx, y + dy, s, outline, align);
+    if (bold && (dx || dy)) drawText(ctx, str, x + dx + 1, y + dy, s, outline, align);
+  }
+  if (bold) drawText(ctx, str, x + 1, y, s, fill, align);
+  return drawText(ctx, str, x, y, s, fill, align);
+}
+
+/** 천 단위 쉼표: 1234567 → "1,234,567" */
+export const fmtNum = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');

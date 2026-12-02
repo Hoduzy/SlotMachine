@@ -120,6 +120,19 @@ export function evaluate(grid, mods = defaultMods()) {
   };
 }
 
+/** 이번 스핀에 해골이 threshold 개 이상 뜰 확률 (칸마다 독립, 이항분포). weights 는 buildWeights() 결과 */
+export function skullChance(weights, cells = ROWS * COLS, threshold = SKULL_BUST) {
+  let total = 0;
+  for (const id of SYMBOL_IDS) total += weights[id];
+  const p = total > 0 ? weights.skull / total : 0;
+  let below = 0, coef = 1;                       // P(X < threshold)
+  for (let i = 0; i < threshold; i++) {
+    below += coef * Math.pow(p, i) * Math.pow(1 - p, cells - i);
+    coef = coef * (cells - i) / (i + 1);
+  }
+  return Math.max(0, Math.min(1, 1 - below));
+}
+
 /**
  * 마지막 열(5열)이 멈추기 전, 당첨 가능성이 있는가? (긴장 연출용)
  * 1~4열만 보고 판단: 가로 4연속, V/역V 앞 4칸 일치, 잭팟 직전, 해골 2개 이상(불길함)

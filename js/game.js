@@ -12,11 +12,11 @@
 // ─────────────────────────────────────────────────────────────
 import {
   ROWS, COLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt, MAX_CHARMS, SHOP_SLOTS,
-  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION,
+  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
 } from './config.js';
 import { CHARMS, CHARM_IDS } from './charms.js';
 import { DEALS, DEAL_MAP, dealText } from './deals.js';
-import { defaultMods, buildWeights, rollGrid, evaluate, anticipation } from './slot.js';
+import { defaultMods, buildWeights, rollGrid, evaluate, anticipation, skullChance } from './slot.js';
 
 function freshDealMods() {
   return {
@@ -121,6 +121,14 @@ export class Game {
     return m;
   }
   weights() { return buildWeights(this.computeMods().weightBonus); }
+  /** 이번 스핀에 해골 3개 이상(= 당첨 무효)이 나올 확률 — 부적/거래로 가중치가 바뀌면 같이 바뀐다 */
+  bustChance() { return skullChance(this.weights()); }
+  /** "다시!" 발동 확률: 녹슨 태엽이 있어야 하고, 태엽·메트로놈 개수만큼 누적 (최대 95%) */
+  againChance() {
+    const gears = this.count('gear');
+    if (!gears) return 0;
+    return Math.min(0.95, AGAIN_BASE * gears + AGAIN_METRONOME * this.count('metronome'));
+  }
 
   addCharm(id) {
     if (this.state.charms.length >= MAX_CHARMS) return null;
@@ -212,6 +220,20 @@ export class Game {
       if (s.voodooUses > 0 && ev.gross > 0) { s.voodooUses--; protectedByVoodoo = true; }
       else payout = 0;
     }
+    // 평가 목록: [0] = 원래 평가, 이후 = "다시!" 재평가 (모든 당첨 패턴을 한 번 더, 이전보다 ×1.5)
+    const allowed = !ev.bust || protectedByVoodoo;
+    const evaluations = [{ k: 0, mult: 1, wins: ev.wins.map(w => ({ ...w, k: 0 })), total: ev.patternTotal }];
+    const chance = this.againChance();
+    if (allowed && ev.wins.length && chance > 0) {
+      for (let k = 1; k <= AGAIN_MAX; k++) {
+        if (!(this.rng() < chance)) break;
+        const mult = Math.pow(AGAIN_MULT, k);
+        const wins = ev.wins.map(w => ({ ...w, amount: Math.round(w.amount * mult), mult: w.mult, k, again: mult }));
+        evaluations.push({ k, mult, wins, total: wins.reduce((a, w) => a + w.amount, 0) });
+      }
+    }
+    const patternTotal = evaluations.reduce((a, e) => a + e.total, 0);
+    if (allowed) payout = patternTotal + ev.toothBonus;
     let lost = 0;
     if (ev.halfLoss) { lost = Math.floor(s.wallet / 2); s.wallet -= lost; }
     s.wallet += payout;
@@ -223,7 +245,8 @@ export class Game {
     if (ev.jackpot && payout > 0) s.stats.jackpots++;
 
     const result = {
-      ...ev, payout, protectedByVoodoo, lost, keyTicket, walletBefore, walletAfter: s.wallet,
+      ...ev, wins: evaluations.flatMap(e => e.wins), baseWins: ev.wins, evaluations, againCount: evaluations.length - 1,
+      patternTotal, gross: payout, payout, protectedByVoodoo, lost, keyTicket, walletBefore, walletAfter: s.wallet,
       anticipation: anticipation(grid), spinsLeft: s.spinsLeft,
     };
     s.lastResult = result;
@@ -234,6 +257,7 @@ export class Game {
     else if (payout > 0) this.log(`+${payout}코인 (${ev.wins.map(w => w.name).join(', ') || '이빨'})`, 'good');
     if (lost) this.log(`해골 ${ev.skulls}개! 지갑의 절반(${lost})을 잃었다.`, 'bad');
     if (keyTicket) this.log('열쇠 당첨: 무료 새로고침권 +1', 'good');
+    if (evaluations.length > 1) this.log(`다시! ×${evaluations.length - 1} — 재평가 당첨금 누적`, 'good');
 
     this.commit('spin', result);
     return result;

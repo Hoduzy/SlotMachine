@@ -52,8 +52,7 @@ class Grid {
 }
 
 /** 격자 → 캔버스: 얼룩 → 외곽선 → 팔레트 적용 */
-function renderGrid(g, pal, seed) {
-  const dirt = hash(1, 1, seed) * 0 + 0.07;
+function renderGrid(g, pal, seed, dirt = 0.07) {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (g.p[y * S + x] === 1 && hash(x, y, seed) < dirt) g.p[y * S + x] = 2;  // 먼지 얼룩
   const out = [];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++)
@@ -74,23 +73,24 @@ function renderGrid(g, pal, seed) {
   return c;
 }
 
-// 각 아이콘: [채움색 1..4 (낮은 채도), 그리기 함수]. 1=기본 2=그늘 3=하이라이트 4=포인트
+// 각 아이콘: [채움색 1..4, 그리기 함수]. 1=기본 2=그늘 3=하이라이트 4=포인트
+// 릴 심볼은 채도 높고 쨍하게(자체 발광 + 후처리 제외), 부적은 낮은 채도의 더러운 톤.
 export const SYMBOL_ART = {
-  cherry: [['#7a2e26', '#4a1c18', '#a0604e', '#5a5430'], g => {
+  cherry: [['#e8222c', '#8c0e1e', '#ff8080', '#32a02c'], g => {
     g.line(11, 16, 17, 6, 4, 2); g.line(22, 17, 17, 6, 4, 2);
     g.poly([17, 6, 24, 3, 28, 6, 22, 9], 4);
     g.ellipse(10, 23, 6, 6, 1); g.ellipse(22, 24, 6, 6, 1);
     g.recolor(1, 2, (x, y) => (x < 16 ? (x - 10) + (y - 23) > 4 : (x - 22) + (y - 24) > 4));
     g.rect(7, 20, 2, 2, 3); g.rect(19, 21, 2, 2, 3);
   }],
-  lemon: [['#9a8a3a', '#6e6228', '#c0b064', '#4a4a2a'], g => {
+  lemon: [['#ffe22e', '#c89a0c', '#fff59c', '#2ea830'], g => {
     g.ellipse(16, 17, 11, 8, 1);
     g.poly([3, 17, 7, 14, 7, 20], 1); g.poly([29, 17, 25, 14, 25, 20], 1);
     g.poly([22, 8, 27, 5, 27, 9], 4);
     g.recolor(1, 2, (x, y) => y > 19 || x > 26);
     g.rect(10, 12, 4, 2, 3); g.rect(9, 14, 2, 1, 3);
   }],
-  bell: [['#8a6a2c', '#5c4620', '#b89850', '#3c2e18'], g => {
+  bell: [['#ffc41c', '#c27a06', '#ffe888', '#6a3c10'], g => {
     g.ellipse(16, 4, 2, 2, 2);
     g.ellipse(16, 13, 8, 9, 1);
     g.poly([8, 13, 24, 13, 25, 22, 28, 25, 28, 27, 4, 27, 4, 25, 7, 22], 1);
@@ -99,27 +99,27 @@ export const SYMBOL_ART = {
     g.recolor(1, 2, (x, y) => x > 19 && y < 25);
     g.rect(11, 9, 2, 9, 3);
   }],
-  gem: [['#3e6860', '#2a4640', '#6a9488', '#58887c'], g => {
+  gem: [['#20c8ee', '#0c68a0', '#a8f2ff', '#4a98f4'], g => {
     g.poly([9, 7, 23, 7, 29, 13, 16, 28, 3, 13], 1);
     g.poly([11, 7, 21, 7, 24, 13, 8, 13], 3);
     g.poly([16, 13, 29, 13, 16, 28], 2);
     g.poly([3, 13, 8, 13, 16, 28], 4);
     g.rect(12, 8, 3, 2, 1);
   }],
-  seven: [['#a8542a', '#6a3018', '#d08040', '#3a1c0e'], g => {
+  seven: [['#ff3a2c', '#a8141c', '#ff9c6c', '#4a0a10'], g => {
     g.rect(6, 5, 20, 5, 1);
     g.poly([26, 9, 18, 9, 9, 28, 16, 28], 1);
     g.recolor(1, 2, (x, y) => (y >= 8 && y <= 9) || (y > 10 && x + y * 0.4 > 26));
     g.rect(7, 5, 18, 1, 3); g.line(18, 11, 12, 23, 3, 1);
   }],
-  key: [['#8a7040', '#5a4628', '#b09860', '#3c2e18'], g => {
+  key: [['#ffb81c', '#b86c06', '#fff08c', '#5a3408'], g => {
     g.ellipse(9, 10, 7, 7, 1); g.ellipse(9, 10, 3, 3, 0);
     g.line(13, 14, 26, 27, 1, 4);
     g.line(23, 22, 19, 26, 1, 3); g.line(27, 26, 23, 30, 1, 3);
     g.recolor(1, 2, (x, y) => (x - 9) + (y - 10) > 6 && x < 15 || (x > 15 && (x + y) % 5 === 0));
     g.rect(5, 6, 3, 2, 3);
   }],
-  skull: [['#a89c80', '#6e6450', '#c8bc9e', '#14100c'], g => {
+  skull: [['#f4f4e6', '#a6a6c0', '#ffffff', '#1a1024'], g => {
     g.ellipse(16, 13, 11, 10, 1);
     g.poly([9, 19, 23, 19, 22, 28, 10, 28], 1);
     g.ellipse(11, 14, 3, 3, 4); g.ellipse(21, 14, 3, 3, 4);
@@ -204,6 +204,21 @@ export const CHARM_ART = {
     g.line(12, 11, 20, 21, 2, 1);
     g.rect(15, 3, 2, 3, 2); g.rect(15, 26, 2, 3, 2);
   }],
+  gear: [['#8a4a22', '#5a2c14', '#b87438', '#3a2a20'], g => {      // 녹슨 태엽 (톱니 + 감는 열쇠)
+    const pts = [];
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 11 : 14; pts.push(15 + Math.cos(a) * r, 16 + Math.sin(a) * r); }
+    g.poly(pts, 1); g.ellipse(15, 16, 8, 8, 2); g.ellipse(15, 16, 6, 6, 1); g.ellipse(15, 16, 2, 2, 0);
+    g.recolor(1, 2, (x, y) => (x - 15) + (y - 16) > 8);
+    g.rect(27, 14, 4, 4, 4); g.rect(25, 15, 3, 2, 4);
+    g.rect(10, 9, 3, 3, 3); g.rect(18, 20, 2, 2, 3);
+  }],
+  metronome: [['#8a5a30', '#4e3018', '#c8a04a', '#1d120c'], g => {   // 금 간 메트로놈
+    g.poly([9, 29, 23, 29, 19, 4, 13, 4], 1);
+    g.recolor(1, 2, x => x > 17);
+    g.line(16, 25, 23, 6, 3, 1); g.rect(20, 10, 5, 3, 3);
+    g.rect(12, 27, 9, 2, 3);
+    g.line(13, 12, 15, 17, 4, 1); g.line(15, 17, 13, 22, 4, 1);
+  }],
   candle: [['#a89c78', '#78704e', '#c8742a', '#4a4438'], g => {    // 초 토막
     g.poly([16, 3, 19, 8, 16, 11, 13, 8], 3);
     g.rect(15, 11, 2, 3, 4);
@@ -219,7 +234,7 @@ function buildIcon(kind, id, art) {
   const g = new Grid();
   draw(g);
   SEEDS[kind + id] = SEEDS[kind + id] ?? [...(kind + id)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 9973;
-  const c = renderGrid(g, pal, SEEDS[kind + id]);
+  const c = renderGrid(g, pal, SEEDS[kind + id], kind === 'symbol' ? 0 : 0.07);   // 심볼은 또렷하게(얼룩 없음)
   c.dataset.source = 'procedural';
   const x = c.getContext('2d');
   // 파일 교체: 있으면 덮어씀 (정수 격자 그대로, 보간 없음)

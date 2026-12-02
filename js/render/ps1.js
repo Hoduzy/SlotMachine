@@ -127,6 +127,10 @@ uniform float uPalLuma[16];
 uniform float uCap;
 uniform float uRoomCap;
 uniform float uExposure;
+uniform sampler2D tMask;      // 상호작용 외곽선용 실루엣 마스크 (선택된 오브젝트 = 흰색)
+uniform float uOutlineOn;
+uniform vec3 uOutlineCol;
+uniform float uPulse;
 varying vec2 vUv;
 
 float bayer(vec2 p) {
@@ -137,6 +141,8 @@ float bayer(vec2 p) {
   return m[i] / 16.0;
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+float mk(vec2 p) { return texture2D(tMask, p).r; }
 
 // screen 픽셀이면 표시색(감마 보정 후), 아니면 0
 vec3 scrCol(vec2 p) {
@@ -161,11 +167,26 @@ void main() {
   glow += 0.5 * (scrCol(uv + vec2(2.0 * tx.x, 0.0)) + scrCol(uv - vec2(2.0 * tx.x, 0.0)) + scrCol(uv + vec2(0.0, 2.0 * tx.y)) + scrCol(uv - vec2(0.0, 2.0 * tx.y)));
   glow /= 8.8;
 
+  // 상호작용 외곽선: 마스크 실루엣 바깥 2px 는 선(노랑), 그 바깥 4px 는 약한 빛
+  float og = 0.0;
+  if (uOutlineOn > 0.5 && mk(uv) < 0.5) {
+    float n1 = 0.0;
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) if (i != 0 || j != 0) n1 = max(n1, mk(uv + vec2(float(i), float(j)) * tx));
+    if (n1 > 0.5) { gl_FragColor = vec4(uOutlineCol * (0.85 + 0.15 * uPulse), 1.0); return; }
+    float n2 = 0.0;
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.7853982;
+      n2 = max(n2, mk(uv + vec2(cos(a), sin(a)) * 3.5 * tx));
+      n2 = max(n2, mk(uv + vec2(cos(a), sin(a)) * 5.0 * tx));
+    }
+    og = n2 * (0.35 + 0.25 * uPulse);
+  }
   vec2 d = uv - 0.5;
   float vig = dot(d, d);
 
   if (txt) {
     // 글자 획만: 팔레트·디더링 없음. 노이즈/비네팅은 아주 약하게.
+    c += uOutlineCol * og * 0.5;
     c *= 1.0 - vig * 0.35;                  // 글자 획 색은 그대로 (글로우를 더하면 노랗게 떠서 제외)
     c += (hash(px + floor(uTime * 24.0) * vec2(17.3, 91.7)) - 0.5) * uNoise * 0.3;
     c = mix(c, uTint, uTintAmt * 0.5);
@@ -175,6 +196,7 @@ void main() {
   }
 
   c += glow * 0.55;                                       // 글자 주변으로 번지는 빛
+  c += uOutlineCol * og * 0.6;                            // 상호작용 외곽선의 빛
   c *= uExposure;                                         // 전체 노출
   c = mix(c, uTint, uTintAmt);
   c *= 1.0 - vig * 1.25;                                  // 비네팅
@@ -204,6 +226,9 @@ export class PS1Pipeline {
     this.rt = new THREE.WebGLRenderTarget(480, 360, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, format: THREE.RGBAFormat,
     });
+    this.mask = new THREE.WebGLRenderTarget(480, 360, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+    this.maskMat = ps1ify(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    this.outlined = new Set();
     this.uniforms = {
       tDiffuse: { value: this.rt.texture },
       uRes: { value: new THREE.Vector2(480, 360) },
@@ -217,6 +242,10 @@ export class PS1Pipeline {
       uCap: { value: CAP_RATIO * (() => { const v = hexToVec3(LED_ON); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; })() },
       uRoomCap: { value: ROOM_CAP_RATIO * (() => { const v = hexToVec3(LED_ON); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; })() },
       uExposure: { value: EXPOSURE },
+      tMask: { value: this.mask.texture },
+      uOutlineOn: { value: 0 },
+      uOutlineCol: { value: new THREE.Vector3(1.0, 0.824, 0.227) },   // #ffd23a
+      uPulse: { value: 0 },
     };
     this.quadScene = new THREE.Scene();
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -234,10 +263,19 @@ export class PS1Pipeline {
     let lw, lh;
     if (w >= h) { lh = LOW_SHORT_SIDE; lw = Math.min(LOW_MAX, Math.round(lh * w / h)); }
     else { lw = LOW_SHORT_SIDE; lh = Math.min(LOW_MAX, Math.round(lw * h / w)); }
-    this.rt.setSize(lw, lh);
+    this.rt.setSize(lw, lh); this.mask.setSize(lw, lh);
     this.uniforms.uRes.value.set(lw, lh);
     snap.value.set(lw / 2, lh / 2);
     this.lowW = lw; this.lowH = lh;
+  }
+
+  /** 외곽선을 그릴 메시 목록 (레이어 1 로 마스크 패스에 포함시킨다) */
+  setOutline(meshes) {
+    const next = new Set(meshes);
+    for (const m of this.outlined) if (!next.has(m)) m.layers.disable(1);
+    for (const m of next) m.layers.enable(1);
+    this.outlined = next;
+    this.uniforms.uOutlineOn.value = next.size ? 1 : 0;
   }
 
   setTint(r, g, b, amt) { this.uniforms.uTint.value.set(r, g, b); this.uniforms.uTintAmt.value = amt; }
@@ -245,6 +283,18 @@ export class PS1Pipeline {
   render(scene, camera, time) {
     const r = this.renderer;
     this.uniforms.uTime.value = time;
+    this.uniforms.uPulse.value = 0.5 + 0.5 * Math.sin(time * 5);
+    if (this.outlined.size) {                       // 마스크 패스: 선택된 오브젝트만 흰색 실루엣으로
+      const bg = scene.background, fog = scene.fog;
+      scene.background = null; scene.fog = null; scene.overrideMaterial = this.maskMat;
+      camera.layers.set(1);
+      r.setRenderTarget(this.mask);
+      r.setClearColor(0x000000, 1);
+      r.render(scene, camera);
+      camera.layers.set(0);
+      scene.overrideMaterial = null; scene.background = bg; scene.fog = fog;
+      this.uniforms.tMask.value = this.mask.texture;
+    }
     r.setRenderTarget(this.rt);
     r.render(scene, camera);
     r.setRenderTarget(null);

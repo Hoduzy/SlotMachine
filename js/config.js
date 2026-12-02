@@ -58,4 +58,10 @@ export const SHOP_SLOTS = 4;
 export const REFRESH_BASE = 3;   // 새로고침 기본 비용 (상점 방문마다 초기화, 할 때마다 +1)
 export const PHONE_OFFERS = 3;
 
+// "다시!" 재평가 (녹슨 태엽 / 금 간 메트로놈)
+export const AGAIN_BASE = 0.25;     // 녹슨 태엽 1개당 발동 확률
+export const AGAIN_METRONOME = 0.15; // 금 간 메트로놈 1개당 +15%
+export const AGAIN_MULT = 1.5;      // 재평가마다 당첨금 ×1.5 (이전 평가 대비, 누적)
+export const AGAIN_MAX = 9;         // 연쇄 최대 9회
+
 export const SAVE_VERSION = 1;

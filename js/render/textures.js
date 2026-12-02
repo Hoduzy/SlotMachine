@@ -106,6 +106,7 @@ export function getTexture(name, repeat = [1, 1]) {
     if (!img) return;
     t.image = img;
     t.userData.source = 'file';
+    t.dispose();              // 크기가 다른 이미지로 바뀌므로 GPU 텍스처를 새로 할당
     t.needsUpdate = true;
   });
   cache.set(key, t);

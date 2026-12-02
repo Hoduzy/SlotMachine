@@ -67,6 +67,18 @@
   .rules p { font-size: 13px; margin: 6px 0; text-align: left; }
   .log { font-size: 12px; text-align: left; max-height: 160px; overflow: auto; margin: 8px 0; border-top: 1px dotted var(--line); }
   .log-good { color: var(--good); } .log-bad { color: var(--bad); } .log-sys { color: #c8a868; }
+  /* 연출 오버레이: 분홍 글씨 + 빨강 외곽선 */
+  #stars { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; image-rendering: pixelated; z-index: 4; }
+  .pinktext { position: fixed; left: 50%; transform: translate(-50%, -50%); color: #ff3fa0; font-weight: 900; white-space: nowrap; text-align: center;
+    pointer-events: none; opacity: 0; z-index: 6; letter-spacing: 2px; -webkit-text-stroke: .11em #b8101e; paint-order: stroke fill;
+    text-shadow: 0 .05em 0 #5a0a14, 0 0 .35em rgba(255,63,160,.55); }
+  .pinktext.show { opacity: 1; animation: pop .38s cubic-bezier(.2,1.7,.4,1); }
+  #stagetext { top: 24%; font-size: clamp(40px, 10vw, 104px); }
+  #againtext { top: 66%; font-size: clamp(56px, 14vw, 150px); }
+  #againtext.show { animation: pop .3s cubic-bezier(.2,1.7,.4,1), shake .75s linear; }
+  @keyframes pop { from { transform: translate(-50%, -50%) scale(.35); } to { transform: translate(-50%, -50%) scale(1); } }
+  @keyframes shake { 20% { margin-left: -8px; } 40% { margin-left: 8px; } 60% { margin-left: -5px; } 80% { margin-left: 5px; } }
+  #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }
   #fallback { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 20px; }
 </style>
 </head>
@@ -81,6 +93,10 @@
 </div>
 <button class="nav" id="nav-left" aria-label="왼쪽 보기">◀</button>
 <button class="nav" id="nav-right" aria-label="오른쪽 보기">▶</button>
+<canvas id="stars"></canvas>
+<div id="stagetext" class="pinktext"></div>
+<div id="againtext" class="pinktext">다시!</div>
+<div id="yflash"></div>
 <div id="sub" class="sub"></div>
 
 <div id="panel" class="overlay"><div class="card" id="panel-body"></div></div>
