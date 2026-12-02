@@ -1,13 +1,13 @@
-// 시점(고개 돌리기) 정의 — 의자에 앉은 눈 위치는 고정, 고개만 돌린다.
-//   front 슬롯머신 / left 약 38° (ATM·지급표) / right 약 39° (선반) / down 아래 (탁자·전화기)
+// 시점(고개 돌리기) — 눈 위치는 방 한가운데 고정, 90도씩 한 바퀴. 각 시점의 pitch/fov 는 기계 크기에 맞춰 계산(ui3d.computePoses).
 import * as THREE from 'three';
 
-export const EYE = new THREE.Vector3(0, 1.3, 0.45);
+export const EYE = new THREE.Vector3(0, 1.3, 0);
 export const VIEWS = {
-  front: { yaw: 0,     pitch: -0.04, name: '슬롯머신' },
-  left:  { yaw: 0.66,  pitch: -0.02, name: 'ATM' },
-  right: { yaw: -0.68, pitch: -0.1,  name: '선반' },
-  down:  { yaw: 0,     pitch: -0.8,  name: '탁자' },
+  front: { yaw: 0,              name: '슬롯머신' },
+  left:  { yaw: Math.PI / 2,    name: 'ATM' },
+  back:  { yaw: Math.PI,        name: '전화기' },
+  right: { yaw: -Math.PI / 2,   name: '선반' },
 };
-export const VIEW_TURN = 0.35;         // 시점 전환 시간(초)
-export const VIEW_ORDER = ['right', 'front', 'left'];   // 좌우 이동 순서
+export const VIEW_NAMES = ['front', 'left', 'back', 'right'];   // yaw = index * 90° (왼쪽으로 돌수록 +)
+export const VIEW_TURN = 0.35;                                  // 시점 전환 시간(초)
+export const FILL = 0.7;                                        // 기계가 화면 세로를 채우는 비율

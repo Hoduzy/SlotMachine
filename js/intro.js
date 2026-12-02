@@ -262,16 +262,17 @@ export class Director {
       this.ringTimer = setInterval(() => audio.play('ring'), 2200);
       this.hint('전화를 받아라.');
       document.body.classList.add('cine-look');
-      const navT = setInterval(() => $('#nav-down').classList.toggle('blink', ui.view !== 'down'), 200);
+      const navT = setInterval(() => { const b = ui.view !== 'back'; $('#nav-left').classList.toggle('blink', b); $('#nav-right').classList.toggle('blink', b); }, 200);   // 전화기는 뒤쪽 — 어느 쪽으로 돌려도 닿는다
       const reHint = setInterval(() => this.hint('전화를 받아라.'), 7000);      // 안내는 3초 뒤 흐려지므로 가끔 다시 띄운다
-      try { await this.waitTap(a => a === 'phone'); } finally { clearInterval(navT); clearInterval(reHint); $('#nav-down').classList.remove('blink'); }
+      try { await this.waitTap(a => a === 'phone'); } finally { clearInterval(navT); clearInterval(reHint); $('#nav-left').classList.remove('blink'); $('#nav-right').classList.remove('blink'); }
       clearInterval(this.ringTimer); this.ringTimer = null;
 
       // 9. 통화: 변조된 웅웅거림 + 한 글자씩 타이핑(글자마다 삐). 탭하면 다음 대사
       room.phone.setRinging(false);
       ui.cine.ops = new Set(); ui.cine.allowLook = false;
       document.body.classList.remove('cine-look');
-      ui.cine.yaw = VIEWS.down.yaw; ui.cine.pitch = VIEWS.down.pitch; ui.view = 'down';   // 탁자 쪽 고정
+      ui.cine.yaw = Math.round(ui.yaw / (Math.PI * 2)) * Math.PI * 2 + Math.PI;   // 뒤쪽(전화기) 고정
+      ui.cine.pitch = 0;
       this.hint('');
       audio.play('pickup');
       await this.wait(500);
@@ -326,7 +327,7 @@ export class Director {
     this.showSkip(false);
     document.body.classList.remove('cine', 'cine-look');
     $('#dialog').classList.remove('show');
-    $('#nav-down').classList.remove('blink');
+    $('#nav-left').classList.remove('blink'); $('#nav-right').classList.remove('blink');
     if (this.ringTimer) { clearInterval(this.ringTimer); this.ringTimer = null; }
     this.setFade(0); this.setBlur(0); this.setLids(1);
     this.power(true);

@@ -25,14 +25,32 @@
   button { font: inherit; touch-action: manipulation; }
 
   /* HUD */
-  #hud-top { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; pointer-events: none; font-size: 11px; }
-  #hud-info { color: #d9822b; background: #000a; padding: 2px 7px; letter-spacing: .3px; }
-  #btn-help { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 12px; }
+  #hud-top { position: fixed; top: 0; left: 0; right: 0; pointer-events: none; }
+  /* 위 가운데: 기한 · 라운드 · 빚 (작게) */
+  #hud-info { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: #d9822b; font-size: 12px; letter-spacing: .5px; white-space: nowrap;
+    text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 2px 0 #000; }
+  .coin { display: inline-block; width: .8em; height: 1em; background: var(--coin-url) center / contain no-repeat; image-rendering: pixelated; vertical-align: -.14em; margin-left: .12em; }
+  /* 왼쪽 위: 지갑 금액(쉼표, 코인 아이콘) + 남은 스핀 수 — 박스 없이 굵은 픽셀 느낌 + 검은 외곽선/그림자 */
+  #hud-money { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 5; pointer-events: none; color: #f4efe6;
+    font-family: "SF Mono", Menlo, Consolas, "Courier New", monospace; font-weight: 900; letter-spacing: 1px; transform-origin: left top;
+    text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1px -1px #000, 1px -1px #000, -1px 1px #000, 1px 1px #000, 0 4px 0 #000; }
+  #hm-wallet { font-size: 38px; line-height: 1.05; transform-origin: left center; white-space: nowrap; }
+  #hm-spins { font-size: 30px; line-height: 1.1; white-space: nowrap; }
+  #hm-wallet.up { animation: hmup .4s ease-out; }
+  #hm-wallet.up .coin { animation: coinspark .5s steps(2); }
+  #hm-wallet.down { animation: hmdown .6s steps(2); }
+  @keyframes hmup { 30% { transform: scale(1.14); } }
+  @keyframes coinspark { 50% { filter: brightness(2.4) saturate(1.4); } }
+  @keyframes hmdown { 0%, 40%, 80% { color: #ff3a2a; } 20%, 60%, 100% { color: #f4efe6; } }
+  #hm-spins-n.low { animation: lowblink 1.6s ease-in-out infinite; }
+  @keyframes lowblink { 0%, 100% { color: #f4efe6; } 50% { color: #ff8a1e; } }
+  #hud-money.jack { color: #ffe27a; animation: jackshake .1s steps(2) infinite; }
+  @keyframes jackshake { 0% { transform: translate(-2px, 1px); } 50% { transform: translate(2px, -1px); } }
+  #btn-help { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; }
   #btn-help { pointer-events: auto; }
   .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 52px; height: 84px; background: #0008; border: 1px solid #2a2f25; color: #8d937b; font-size: 22px; cursor: pointer; }
   #nav-left { left: max(6px, env(safe-area-inset-left)); }
   #nav-right { right: max(6px, env(safe-area-inset-right)); }
-  #nav-down { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); transform: none; width: 84px; height: 48px; }
   .nav:active { background: #3a2010aa; color: var(--led); }
 
   #sub { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: min(92vw, 720px);
@@ -79,7 +97,7 @@
   @keyframes shake { 20% { margin-left: -8px; } 40% { margin-left: 8px; } 60% { margin-left: -5px; } 80% { margin-left: 5px; } }
   #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }
   /* 타이틀·오프닝 */
-  body.cine #hud-info, body.cine #btn-help, body.cine .nav { display: none; }
+  body.cine #hud-info, body.cine #hud-money, body.cine #btn-help, body.cine .nav { display: none; }
   body.cine.cine-look .nav { display: block; }
   .nav.blink { animation: navblink .5s steps(2) infinite; }
   @keyframes navblink { 50% { background: #5a3008cc; color: #ffd23a; border-color: #ffd23a; } }
@@ -132,13 +150,13 @@
 <body>
 <canvas id="view"></canvas>
 
+<div id="hud-info"></div>
+<div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins">남은 스핀 수: <span id="hm-spins-n">0</span></div></div>
 <div id="hud-top">
-  <span id="hud-info"></span>
   <button class="btn small" id="btn-help">?</button>
 </div>
 <button class="nav" id="nav-left" aria-label="왼쪽 보기">◀</button>
 <button class="nav" id="nav-right" aria-label="오른쪽 보기">▶</button>
-<button class="nav" id="nav-down" aria-label="아래(탁자, 전화기) 보기">▼</button>
 <canvas id="stars"></canvas>
 <div id="stagetext" class="pinktext"></div>
 <div id="againtext" class="pinktext">다시!</div>

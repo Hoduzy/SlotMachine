@@ -44,7 +44,6 @@ const RAW = {
   '/': '....#/....#/...#./..#../.#.../#..../#....',
   ':': '...../.##../.##../...../.##../.##../.....',
   '.': '...../...../...../...../...../.##../.##..',
-  '¢': '...../.###./#####/##.##/#####/.###./.....',   // 동전 아이콘
   x: '...../#...#/.#.#./..#../.#.#./#...#/.....',
   '?': '.###./#...#/....#/...#./..#../...../..#..',
   '!': '..#../..#../..#../..#../..#../...../..#..',
@@ -54,15 +53,18 @@ const RAW = {
   ',': '...../...../...../...../.##../..#../.#...',
   '%': '##..#/##.#./...#./..#../.#.../.#.##/#..##',
 };
+import { getCoinStill, coinWidth } from '../coin.js';
 const GLYPH = {};
 for (const k of Object.keys(RAW)) GLYPH[k] = RAW[k].split('/');
 
 export const GLYPH_H = 7;
 const adv = ch => (ch === ' ' ? 3 : 6);
+// '¢' = 코인 아이콘(coin.png): 글자 높이(7*s)에 맞춰 nearest 로 그린다. 파일이 바뀌어도 같은 방식.
+const coinAdv = s => coinWidth(7 * s) + s;
 
 export function textWidth(str, s = 1) {
   let w = 0;
-  for (const ch of String(str).toUpperCase()) w += adv(ch) * s;
+  for (const ch of String(str).toUpperCase()) w += ch === '¢' ? coinAdv(s) : adv(ch) * s;
   return Math.max(0, w - s);
 }
 
@@ -75,6 +77,7 @@ export function drawText(ctx, str, x, y, s = 2, color = '#f2e6c8', align = 'left
   ctx.fillStyle = color;
   for (const ch of str) {
     if (ch === ' ') { px += 3 * s; continue; }
+    if (ch === '¢') { const h = 7 * s, w = coinWidth(h), was = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(getCoinStill(), px, py, w, h); ctx.imageSmoothingEnabled = was; px += coinAdv(s); continue; }
     const g = GLYPH[ch] || GLYPH['?'];
     for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r][c] === '#') ctx.fillRect(px + c * s, py + r * s, s, s);
     px += 6 * s;

@@ -1,9 +1,8 @@
 // ─────────────────────────────────────────────────────────────
 //  지하 방 조립
-//   좁은 방 3.6m x 2.4m x 2.4m — 전부 손 닿는 거리에 몰려 있다.
-//   정면 벽(-Z): 슬롯머신(가운데) · 왼쪽에 붙은 ATM · 오른쪽에 붙은 철제 선반 · ATM 위 지급표
-//   슬롯머신 앞 작은 탁자: 잡동사니 · LED 카운터 · 다이얼 전화기   /  발밑: 트랩도어
-//  좌표: 플레이어 눈 (0, 1.3, 0.45) — js/views.js
+//   방 한가운데 의자(눈 0,1.3,0)에서 90도씩 고개를 돌려 네 방향의 기계를 본다.
+//   정면(-Z) 슬롯머신 + 그 옆 벽 지급표 / 왼쪽(-X) ATM / 오른쪽(+X) 부적 선반 / 뒤(+Z) 탁자: 전화기·잡동사니·DUE LED
+//   모서리 벽: 배관·전선·녹물·낙서·영수증 / 발밑: 트랩도어 / 천장: 해치
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
@@ -17,7 +16,7 @@ import { buildSlotMachine } from './machine.js';
 import { buildPaytable } from './paytable.js';
 import { drawSegTextLayers, padNum, LED_ON, LED_BG, LABEL } from './led.js';
 
-export const ROOM = { w: 3.6, d: 2.4, h: 2.4 };
+export const ROOM = { w: 3.4, d: 3.4, h: 2.4 };      // 정사각형 — 한가운데 의자, 네 벽에 기계 하나씩
 const HW = ROOM.w / 2, HD = ROOM.d / 2;
 
 const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -47,13 +46,16 @@ function buildShell(scene) {
     const m = mat({ map: getTexture(tex), transparent: true, alphaTest: 0.08, polygonOffset: true, depthWrite: false });
     const d = mesh(new THREE.PlaneGeometry(w, h), m, x, y, z, scene); d.rotation.y = ry; return d;
   };
-  decal('stain_drip', 1.0, 1.0, -0.55, 1.75, -HD + 0.002, 0);
-  decal('stain_soot', 1.0, 0.9, 0.62, 2.0, -HD + 0.002, 0);
-  decal('stain_mold', 0.9, 0.9, -HW + 0.002, 0.45, 0.1, Math.PI / 2);
-  decal('stain_blot', 0.8, 0.8, HW - 0.002, 0.5, -0.5, -Math.PI / 2);
-  decal('stain_drip', 1.4, 1.0, 0.4, 1.9, HD - 0.002, Math.PI);
-  const fl = decal('stain_blot', 1.0, 1.0, 0.6, 0.003, 0.5, 0); fl.rotation.x = -Math.PI / 2;
-  buildDetails(scene, decal);
+  const fl = decal('stain_blot', 1.0, 1.0, 0.5, 0.003, 0.5, 0); fl.rotation.x = -Math.PI / 2;
+  // 네 벽 모두에 디테일 (앞 벽 좌표계를 90도씩 돌려 붙인다)
+  for (let k = 0; k < 4; k++) {
+    const wg = new THREE.Group(); wg.rotation.y = k * Math.PI / 2; scene.add(wg);
+    const wdecal = (tex, w, h, x, y, z, ry) => {
+      const m = mat({ map: getTexture(tex), transparent: true, alphaTest: 0.08, polygonOffset: true, depthWrite: false });
+      const d = mesh(new THREE.PlaneGeometry(w, h), m, x, y, z, wg); d.rotation.y = ry; return d;
+    };
+    buildDetails(wg, wdecal, k);
+  }
 }
 
 // ── 벽 디테일: 배관 · 전선 · 녹물 · 낙서 · 영수증 ────────────────
@@ -64,58 +66,55 @@ function paperCanvas(w, h, draw, bg = '#b8aa80') {
   draw(x, w, h);
   return c;
 }
-function buildDetails(scene, decal) {
+function buildDetails(scene, decal, k = 0) {
   const pipe = mat({ map: getTexture('metal_rust'), color: 0x7a6a5a });
   const dark = mat({ map: getTexture('metal_dark'), color: 0x3a3a34 });
   const wireM = mat({ color: 0x0c0c0a });
-  const z = -HD + 0.07;
-  // 가로 배관 두 줄 + 세로 배관 + 받침대
+  const z = -HD + 0.07, mir = k % 2 ? -1 : 1;
+  // 가로 배관 두 줄(기계 위로 지나감) + 모서리 세로 배관 + 받침대
   const hp = (y, x0, x1, r) => { const m = mesh(new THREE.CylinderGeometry(r, r, x1 - x0, 7), pipe, (x0 + x1) / 2, y, z, scene); m.rotation.z = Math.PI / 2; return m; };
-  hp(2.03, -HW, 0.55, 0.027);
-  hp(1.93, 0.55, HW, 0.022);
-  mesh(new THREE.CylinderGeometry(0.027, 0.027, ROOM.h - 2.03, 7), pipe, 0.55, 2.03 + (ROOM.h - 2.03) / 2, z, scene);      // 천장으로 올라가는 엘보
+  hp(2.06, -HW, HW, 0.027); hp(1.95 + (k % 3) * 0.03, mir * 0.3, mir * HW, 0.021);
   for (const x of [-HW + 0.07, HW - 0.07]) mesh(new THREE.CylinderGeometry(0.035, 0.035, ROOM.h, 7), pipe, x, ROOM.h / 2, z, scene);
-  for (const x of [-1.4, -0.7, 0.0, 0.55, 1.1, 1.5]) mesh(B(0.04, 0.09, 0.04), dark, x, x < 0.55 ? 2.03 : 1.93, z - 0.01, scene);
-  // 처지는 전선 다발 (카테나리 곡선)
+  for (const x of [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5]) mesh(B(0.04, 0.09, 0.04), dark, x, 2.06, z - 0.01, scene);
+  // 처지는 전선 다발 (모서리 쪽)
   const wire = (x0, y0, x1, y1, sag, zz, r = 0.007) => {
     const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector3(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - Math.sin(Math.PI * t) * sag, zz)); }
     return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, r, 4), wireM, 0, 0, 0, scene);
   };
-  wire(-1.55, 2.0, -0.62, 2.0, 0.16, z + 0.03); wire(-1.55, 2.0, -0.62, 2.0, 0.22, z + 0.045, 0.006);
-  wire(0.7, 1.9, 1.7, 1.9, 0.14, z + 0.03); wire(0.7, 1.9, 1.7, 1.9, 0.2, z + 0.05, 0.006);
-  wire(-0.2, 2.03, 0.2, ROOM.h, 0.05, z + 0.04);                          // 천장에서 늘어진 선
-  const hang = [new THREE.Vector3(-0.62, ROOM.h, z + 0.05), new THREE.Vector3(-0.58, 2.1, z + 0.07), new THREE.Vector3(-0.66, 1.98, z + 0.1), new THREE.Vector3(-0.6, 1.9, z + 0.13)];
-  mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hang), 10, 0.01, 4), wireM, 0, 0, 0, scene);   // 끊어진 선 한 가닥
-  mesh(B(0.02, 0.04, 0.02), mat({ color: 0xb88a30 }), -0.6, 1.88, z + 0.13, scene);                      // 구리선 끝
-  // 녹물 자국: 배관/받침대 아래로 흘러내림
-  for (const [x, y, w, h] of [[-0.7, 1.75, 0.35, 0.6], [0.0, 1.8, 0.4, 0.55], [1.1, 1.65, 0.4, 0.6], [-1.4, 1.7, 0.3, 0.5], [1.5, 1.6, 0.35, 0.55]]) decal('stain_drip', w, h, x, y, -HD + 0.003, 0);
-  decal('stain_mold', 0.6, 0.5, -1.7, 0.35, -HD + 0.003, 0); decal('stain_blot', 0.5, 0.5, 1.72, 0.3, -HD + 0.003, 0);
-  // 낙서 (영어/숫자/그림만) — 투명 캔버스 데칼
-  const graffiti = (w, h, pw, ph, x, y, zz, ry, rot, draw) => {
+  wire(-1.62, 2.02, -0.85, 2.02, 0.17, z + 0.03); wire(-1.62, 2.02, -0.85, 2.02, 0.25, z + 0.045, 0.006);
+  wire(0.85, 2.02, 1.62, 2.02, 0.15, z + 0.03); wire(0.85, 2.02, 1.62, 2.02, 0.22, z + 0.05, 0.006);
+  const hang = [new THREE.Vector3(mir * 1.2, ROOM.h, z + 0.05), new THREE.Vector3(mir * 1.16, 2.15, z + 0.07), new THREE.Vector3(mir * 1.25, 2.0, z + 0.1), new THREE.Vector3(mir * 1.19, 1.9, z + 0.13)];
+  mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hang), 10, 0.01, 4), wireM, 0, 0, 0, scene);    // 끊어진 선 한 가닥
+  mesh(B(0.02, 0.04, 0.02), mat({ color: 0xb88a30 }), mir * 1.19, 1.88, z + 0.13, scene);                   // 구리선 끝
+  // 녹물 자국 (모서리·배관 아래)
+  for (const [x, y, w, h] of [[-1.3, 1.7, 0.4, 0.7], [1.25, 1.65, 0.4, 0.7], [-0.95, 1.8, 0.3, 0.5], [0.98, 1.8, 0.3, 0.5]]) decal('stain_drip', w, h, x, y, -HD + 0.003, 0);
+  decal('stain_mold', 0.7, 0.6, -1.5, 0.4, -HD + 0.003, 0); decal('stain_blot', 0.6, 0.6, 1.5, 0.35, -HD + 0.003, 0);
+  // 낙서 (영어/숫자/그림만)
+  const graffiti = (w, h, pw, ph, x, y, rot, draw) => {
     const [c, g] = textCanvas(w, h); draw(g, w, h);
-    const m = mesh(new THREE.PlaneGeometry(pw, ph), mat({ map: canvasTexture(c), transparent: true, alphaTest: 0.3, polygonOffset: true, depthWrite: false }), x, y, zz, scene);
-    m.rotation.y = ry; m.rotation.z = rot; return m;
+    const m = mesh(new THREE.PlaneGeometry(pw, ph), mat({ map: canvasTexture(c), transparent: true, alphaTest: 0.3, polygonOffset: true, depthWrite: false }), x, y, -HD + 0.004, scene);
+    m.rotation.z = rot; return m;
   };
   const INK = '#1a0c08', RED = '#7a1a14';
-  graffiti(96, 40, 0.5, 0.21, 1.2, 1.82, -HD + 0.004, 0, 0.04, (g, w) => { drawText(g, 'PAY OR FALL', w / 2, 4, 1, RED, 'center'); g.fillStyle = RED; g.fillRect(w / 2 - 28, 15, 56, 2); for (let i = 0; i < 5; i++) { g.fillRect(w / 2 - 6 + i, 22 + i, 13 - 2 * i, 1); } });
-  graffiti(64, 40, 0.34, 0.21, -1.52, 1.1, -HD + 0.004, 0, -0.05, (g) => { g.fillStyle = INK; for (let k = 0; k < 7; k++) { const x0 = 4 + (k % 4) * 14, y0 = 6 + Math.floor(k / 4) * 16; for (let i = 0; i < (k < 6 ? 4 : 2); i++) g.fillRect(x0 + i * 3, y0, 1, 11); if (k < 6) for (let i = 0; i < 11; i++) g.fillRect(x0 + (i >> 1), y0 + 10 - i, 1, 1); } });
-  graffiti(64, 48, 0.38, 0.29, HW - 0.004, 1.35, -0.55, -Math.PI / 2, 0.06, (g, w, h) => { g.fillStyle = RED; g.fillRect(12, 6, 24, 24); g.clearRect(14, 8, 20, 20); drawText(g, 'X X', 24, 14, 1, RED, 'center'); g.fillRect(16, 22, 16, 2); drawText(g, 'HELP', 32, 36, 1, RED, 'center'); });
-  graffiti(64, 40, 0.4, 0.25, -HW + 0.004, 1.3, -0.35, Math.PI / 2, 0.03, (g, w) => { drawText(g, 'NO', w / 2, 6, 2, INK, 'center'); drawText(g, 'EXIT', w / 2, 24, 1, INK, 'center'); });
+  const sets = [
+    () => graffiti(96, 40, 0.5, 0.21, mir * 1.2, 1.35, 0.04, (g, w) => { drawText(g, 'PAY OR FALL', w / 2, 4, 1, RED, 'center'); g.fillStyle = RED; g.fillRect(w / 2 - 28, 15, 56, 2); for (let i = 0; i < 5; i++) g.fillRect(w / 2 - 6 + i, 22 + i, 13 - 2 * i, 1); }),
+    () => graffiti(64, 40, 0.4, 0.25, mir * 1.3, 1.2, 0.03, (g, w) => { drawText(g, 'NO', w / 2, 6, 2, INK, 'center'); drawText(g, 'EXIT', w / 2, 24, 1, INK, 'center'); }),
+    () => graffiti(64, 40, 0.34, 0.21, mir * 1.15, 1.25, -0.05, (g) => { g.fillStyle = INK; for (let q = 0; q < 7; q++) { const x0 = 4 + (q % 4) * 14, y0 = 6 + Math.floor(q / 4) * 16; for (let i = 0; i < (q < 6 ? 4 : 2); i++) g.fillRect(x0 + i * 3, y0, 1, 11); if (q < 6) for (let i = 0; i < 11; i++) g.fillRect(x0 + (i >> 1), y0 + 10 - i, 1, 1); } }),
+    () => graffiti(64, 48, 0.38, 0.29, mir * 1.25, 1.3, 0.06, (g) => { g.fillStyle = RED; g.fillRect(12, 6, 24, 24); g.clearRect(14, 8, 20, 20); drawText(g, 'X X', 24, 14, 1, RED, 'center'); g.fillRect(16, 22, 16, 2); drawText(g, 'HELP', 32, 36, 1, RED, 'center'); }),
+  ];
+  sets[k % 4]();
   // 벽에 붙은 오래된 영수증
-  const receipt = (x, y, zz, ry, rot, lines, w = 36, h = 76) => {
-    const c = paperCanvas(w, h, (g) => { drawText(g, lines[0], w / 2, 3, 1, '#2a1c10', 'center'); g.fillStyle = '#3a2a18'; for (let i = 0; i < w - 6; i += 3) g.fillRect(3 + i, 12, 2, 1); lines.slice(1).forEach((l, i) => drawText(g, l, 4, 16 + i * 9, 1, '#2a1c10')); for (let i = 0; i < w; i += 4) { g.clearRect(i, h - 2, 2, 2); } });
-    const m = mesh(new THREE.PlaneGeometry(w / 380, h / 380), mat({ map: canvasTexture(c) }), x, y, zz, scene);
-    m.rotation.y = ry; m.rotation.z = rot;
-    const tape = mesh(new THREE.PlaneGeometry(0.035, 0.012), mat({ color: 0xb8a67a, transparent: true, opacity: 0.75, depthWrite: false }), x, y + h / 760, zz + (ry === 0 ? 0.002 : 0), scene);
-    tape.rotation.y = ry; tape.rotation.z = rot + 0.2;
-    return m;
+  const receipt = (x, y, rot, lines, w = 36, h = 76) => {
+    const c = paperCanvas(w, h, (g) => { drawText(g, lines[0], w / 2, 3, 1, '#2a1c10', 'center'); g.fillStyle = '#3a2a18'; for (let i = 0; i < w - 6; i += 3) g.fillRect(3 + i, 12, 2, 1); lines.slice(1).forEach((l, i) => drawText(g, l, 4, 16 + i * 9, 1, '#2a1c10')); for (let i = 0; i < w; i += 4) g.clearRect(i, h - 2, 2, 2); });
+    const m = mesh(new THREE.PlaneGeometry(w / 380, h / 380), mat({ map: canvasTexture(c) }), x, y, -HD + 0.003, scene);
+    m.rotation.z = rot;
+    const tape = mesh(new THREE.PlaneGeometry(0.035, 0.012), mat({ color: 0xb8a67a, transparent: true, opacity: 0.75, depthWrite: false }), x, y + h / 760, -HD + 0.005, scene);
+    tape.rotation.z = rot + 0.2;
   };
-  receipt(-0.58, 2.0, -HD + 0.003, 0, 0.07, ['RECEIPT', 'DEBT  50', 'PAID   0', 'DUE   ??', 'THANK', 'YOU'], 36, 76);
-  receipt(0.72, 1.98, -HD + 0.003, 0, -0.05, ['RECEIPT', 'CHERRY  2', 'LEMON   3', 'TOTAL   5'], 36, 60);
-  receipt(1.68, 1.72, -HD + 0.003, 0, 0.1, ['NO REFUND', 'DEBT 120', 'PAID  0'], 36, 50);
-  receipt(-1.74, 1.72, -HD + 0.003, 0, -0.09, ['OVERDUE', 'DEBT 300', 'DUE  NOW'], 36, 50);
-  receipt(-HW + 0.003, 1.6, 0.35, Math.PI / 2, 0.05, ['RECEIPT', 'DEBT 800', 'PAID   0', 'FALL'], 36, 62);
-  receipt(HW - 0.003, 1.62, 0.25, -Math.PI / 2, -0.06, ['PAST DUE', 'DEBT 2000', 'GOOD LUCK'], 36, 52);
+  const rc = [['RECEIPT', 'DEBT  50', 'PAID   0', 'DUE   ??', 'THANK', 'YOU'], ['RECEIPT', 'CHERRY  2', 'LEMON   3', 'TOTAL   5'], ['NO REFUND', 'DEBT 120', 'PAID  0'], ['OVERDUE', 'DEBT 300', 'DUE  NOW'], ['PAST DUE', 'DEBT 2000', 'GOOD LUCK']];
+  receipt(-mir * 1.05, 1.55, 0.07, rc[k % 5], 36, 14 + rc[k % 5].length * 9 + 16);
+  receipt(mir * 1.62, 1.6, -0.08, rc[(k + 2) % 5], 36, 14 + rc[(k + 2) % 5].length * 9 + 16);
+  receipt(-mir * 1.62, 1.1, 0.05, rc[(k + 3) % 5], 36, 14 + rc[(k + 3) % 5].length * 9 + 16);
 }
 
 // ── 천장 형광등 ────────────────────────────────────────────
@@ -142,8 +141,8 @@ function buildLight(scene) {
 // 화면/버튼은 2레이어: 배경(팔레트·디더링, 밝기 제한) + 숫자·라벨 획(후처리 제외). 한글 없음.
 function buildATM(scene) {
   const g = new THREE.Group();
-  g.position.set(-1.2, 0, -HD);                   // 슬롯머신 왼쪽에 바로 붙여서, 정면 벽에 걸려 있다
-  g.rotation.y = 0;
+  g.position.set(-HW, 0, 0);                      // 왼쪽 벽 (앞면이 방 안쪽 +X 를 향함)
+  g.rotation.y = Math.PI / 2;
   scene.add(g);
   const targets = [];
   const body = mat({ map: getTexture('metal_olive', [1, 2]), color: 0x8a8c78 });
@@ -197,7 +196,7 @@ function buildATM(scene) {
       const { bg, fg } = scr;
       scr.clear(LED_BG);
       frameRect(bg.ctx, 0, 0, 108, 88, 2, '#3a2410');
-      drawText(fg.ctx, 'DEBT', 6, 5, 2, '#a8763c');
+      drawText(fg.ctx, 'DEBT ¢', 6, 5, 2, '#a8763c');
       drawSegTextLayers(bg.ctx, fg.ctx, padNum(remain, 5), 14, 22, 14, 22, 3, 3);   // 5자리 × 14 + 간격 → 82px
       drawText(fg.ctx, `${deposited}/${debt}`, 6, 49, 2, LED_ON);
       drawText(fg.ctx, 'ROUNDS', 6, 68, 2, '#a8763c');
@@ -225,9 +224,9 @@ function buildATM(scene) {
 // 가격표/포스트잇/CLOSED 는 일반 파이프라인(팔레트·디더링) + 밝기 제한. 숫자·짧은 영어만.
 function buildShelf(scene) {
   const g = new THREE.Group();
-  g.position.set(1.2, 0, -HD + 0.2);             // 슬롯머신 오른쪽에 바로 붙여서
+  g.position.set(HW - 0.2, 0, 0);                 // 오른쪽 벽 (앞면이 방 안쪽 -X 를 향함)
   g.scale.setScalar(0.95);
-  g.rotation.y = 0;
+  g.rotation.y = -Math.PI / 2;
   scene.add(g);
   const targets = [];
   const steel = mat({ map: getTexture('metal_peeling'), color: 0x8a8678 });
@@ -246,7 +245,12 @@ function buildShelf(scene) {
     const tex = canvasTexture(canvas);
     const m = mesh(new THREE.PlaneGeometry(pw, ph), mat({ basic: true, map: tex, flag: FLAG_CAP }), x, y, z, g);
     m.rotation.z = rot;
-    return { mesh: m, canvas, ctx, tex, w, h };
+    // 글자·코인 아이콘은 별도 레이어(팔레트·디더링 제외, 쨍하게)
+    const fc = document.createElement('canvas'); fc.width = w; fc.height = h;
+    const fctx = fc.getContext('2d'); fctx.imageSmoothingEnabled = false;
+    const ftex = canvasTexture(fc);
+    const fm = mesh(new THREE.PlaneGeometry(pw, ph), screenMat(ftex, { cut: true, snapOff: true }), 0, 0, 0.003, m);
+    return { mesh: m, canvas, ctx, tex, w, h, fg: fctx, ftex, fmesh: fm };
   };
 
   // 진열 부적 4개: 아이콘(일반 조명 받는 평면) + 가격표
@@ -261,7 +265,7 @@ function buildShelf(scene) {
     const c = document.createElement('canvas'); c.width = c.height = ICON_SIZE;
     const tex = canvasTexture(c);
     const icon = mesh(new THREE.PlaneGeometry(0.2, 0.2), mat({ map: tex, alphaTest: 0.5 }), ix, 1.25, 0.02, g);
-    const tag = flat(48, 20, 0.25, 0.25 * 20 / 48, ix, 1.03, 0.208);
+    const tag = flat(64, 24, 0.27, 0.27 * 24 / 64, ix, 1.03, 0.208);
     const stand = mesh(B(0.2, 0.01, 0.16), mat({ color: 0x2a2620 }), ix, 1.14, 0.02, g);
     icon.userData.action = tag.mesh.userData.action = stand.userData.action = 'shop:' + i;
     targets.push(icon, tag.mesh);
@@ -285,10 +289,11 @@ function buildShelf(scene) {
     tex.needsUpdate = true;
   }
   const writeNote = (n, lines, bg = '#9a8a3c') => {
-    n.ctx.fillStyle = bg; n.ctx.fillRect(0, 0, n.w, n.h);
+    n.ctx.fillStyle = bg; n.ctx.fillRect(0, 0, n.w, n.h); n.tex.needsUpdate = true;
     const total = lines.length * 14 + (lines.length - 1) * 4;
-    lines.forEach((l, i) => drawText(n.ctx, l, n.w / 2, Math.round((n.h - total) / 2) + i * 18, 2, '#1d150f', 'center'));
-    n.tex.needsUpdate = true;
+    n.fg.clearRect(0, 0, n.w, n.h);
+    lines.forEach((l, i) => drawText(n.fg, l, n.w / 2, Math.round((n.h - total) / 2) + i * 18, 2, '#1d150f', 'center'));
+    n.ftex.needsUpdate = true;
   };
 
   // 닫힘 표시 (상점 단계가 아닐 때)
@@ -317,10 +322,12 @@ function buildShelf(scene) {
         it.warn.visible = risky;
         if (s) {
           const t2 = it.tag;
-          t2.ctx.fillStyle = '#241a10'; t2.ctx.fillRect(0, 0, 48, 20);
-          frameRect(t2.ctx, 0, 0, 48, 20, 1, '#4a3820');
+          t2.ctx.fillStyle = '#241a10'; t2.ctx.fillRect(0, 0, 64, 24);
+          frameRect(t2.ctx, 0, 0, 64, 24, 1, '#4a3820');
+          t2.fg.clearRect(0, 0, 64, 24);
           const afford = state.wallet >= s.price;
-          drawText(t2.ctx, s.sold ? 'SOLD' : `${s.price}¢`, 24, 3, 2, s.sold ? '#cc2a1d' : risky ? '#ff4a3a' : afford ? '#c8b890' : '#8a4a3a', 'center');
+          drawText(t2.fg, s.sold ? 'SOLD' : `${s.price}¢`, 32, 5, 2, s.sold ? '#e02a1c' : risky ? '#ff5a3a' : afford ? '#e8d8b0' : '#e0452a', 'center');   // 숫자 + 코인 아이콘 (팔레트 제외)
+          t2.ftex.needsUpdate = true;
           t2.tex.needsUpdate = true;
         }
       });
@@ -337,7 +344,8 @@ function buildShelf(scene) {
 // ── 슬롯머신 앞 작은 탁자: 잡동사니 · LED 카운터 · 전화기 ─────────
 function buildTable(scene) {
   const g = new THREE.Group();
-  g.position.set(0, 0, -0.14);
+  g.position.set(0, 0, HD - 0.42);                // 뒤쪽 벽 앞 (앞면이 방 안쪽 -Z 를 향함)
+  g.rotation.y = Math.PI;
   scene.add(g);
   const targets = [];
   const table = prop('table', 0.72, 'wood', { axis: 'y' });
@@ -368,7 +376,7 @@ function buildTable(scene) {
   paperHit.userData.action = 'rules';
   targets.push(paperHit);
   // 주황 LED 카운터  "DUE 0/3"  (80x22, 7세그 두께 3px). 켜진 획만 후처리 제외. 얼굴이 위를 향해 기울어 아래로 내려다볼 때 잘 보인다.
-  const ledBox = mesh(B(0.34, 0.1, 0.08), mat({ map: getTexture('metal_dark'), color: 0x2a2a28 }), 0.02, top + 0.05, -0.23, g);
+  const ledBox = mesh(B(0.34, 0.1, 0.08), mat({ map: getTexture('metal_dark'), color: 0x2a2a28 }), -0.12, top + 0.05, -0.2, g);
   ledBox.rotation.set(-0.55, 0, 0);
   const d = makeDisplay(80, 22, 0.3, 0.3 * 22 / 80, { lift: 0.004 });
   d.group.position.z = 0.044;
@@ -408,8 +416,8 @@ function buildPhone(scene, tableGroup, top) {
   const hit = mesh(B(0.34, 0.2, 0.3), mat({ basic: true, transparent: true }), 0.27, top + 0.09, 0.04, tableGroup);   // 실제 전화기 크기에 가깝게
   hit.material.opacity = 0; hit.material.depthWrite = false;
   hit.userData.action = 'phone';
-  const bulbLight = new THREE.PointLight(0xffc890, 0.9, 2.4, 1.4);      // 탁자를 비추는 약한 따뜻한 빛
-  bulbLight.position.set(0.3, 1.45, 0.1);
+  const bulbLight = new THREE.PointLight(0xffc890, 1.7, 2.6, 1.3);      // 탁자를 비추는 약한 따뜻한 빛
+  bulbLight.position.set(0, 1.55, HD - 0.95);
   scene.add(bulbLight);
   let ring = 0, t = 0;
   return {
@@ -428,7 +436,7 @@ function buildPhone(scene, tableGroup, top) {
 
 // ── 천장 해치 (오프닝: 떨어져 들어온 구멍. 처음엔 열려 있다가 덜컥 닫힌다) ──
 function buildCeilingHatch(scene) {
-  const S = 0.7, cx = 0, cz = 0.2, y = ROOM.h;
+  const S = 0.7, cx = 0, cz = 0, y = ROOM.h;
   const g = new THREE.Group();
   scene.add(g);
   const frameM = mat({ map: getTexture('metal_rust'), color: 0x6a5040 });
@@ -477,7 +485,7 @@ function buildShaft(scene) {
 // ── 트랩도어 (발밑, 코드로 생성) ───────────────────────────
 function buildTrapdoor(scene) {
   const g = new THREE.Group();
-  g.position.set(0, 0, 0.65);                       // 눈 아래 발밑
+  g.position.set(0, 0, 0);                          // 눈 바로 아래 발밑
   scene.add(g);
   const plate = mat({ map: getTexture('floor_plate', [1, 1]), color: 0x8a8070 });
   const frameM = mat({ map: getTexture('metal_rust'), color: 0x6a5040 });
@@ -515,13 +523,14 @@ function buildTrapdoor(scene) {
 // ── 구석 잡동사니 ──────────────────────────────────────────
 function buildClutter(scene) {
   const add = (name, size, m, x, y, z, ry = 0, opt) => { const p = prop(name, size, m, opt); p.position.set(x, y, z); p.rotation.y = ry; scene.add(p); return p; };
-  add('box01', 0.5, 'cardboard', -1.58, 0, -0.55, 0.3);          // 왼쪽 벽 쪽 쌓인 상자
-  add('box02', 0.55, 'cardboard', -1.55, 0.5, -0.5, -0.2);
-  add('trashbag', 0.5, 'bag', 1.55, 0, -0.35, 0.8);              // 선반 앞 쓰레기 봉투
-  add('beercan', 0.13, 'rust', 0.9, 0, -0.25, 0).rotation.z = Math.PI / 2;
-  add('beercan', 0.13, 'rust', -0.85, 0, -0.3, 0);
-  const chair = add('chair', 0.95, 'olive', 0.15, 0, 1.0, Math.PI, { axis: 'y' });    // 플레이어 뒤 (시야 밖)
-  return { chair };
+  add('box01', 0.5, 'cardboard', -1.45, 0, -1.4, 0.3);            // 모서리마다 쌓인 잡동사니
+  add('box02', 0.55, 'cardboard', -1.44, 0.5, -1.38, -0.2);
+  add('trashbag', 0.5, 'bag', 1.42, 0, -1.38, 0.8);
+  add('box02', 0.5, 'cardboard', 1.45, 0, 1.4, 0.5);
+  add('trashbag', 0.45, 'bag', -1.42, 0, 1.4, 2.0);
+  add('beercan', 0.13, 'rust', 1.0, 0, -1.2, 0).rotation.z = Math.PI / 2;
+  add('beercan', 0.13, 'rust', -1.1, 0, 1.0, 0);
+  return {};                                                       // (플레이어 의자는 시점을 가리므로 그리지 않는다)
 }
 
 /** 방 전체 생성 */
@@ -529,14 +538,14 @@ export function buildRoom(scene) {
   buildShell(scene);
   const light = buildLight(scene);
   const machine = buildSlotMachine();
-  machine.group.position.set(0, 0, -HD + 0.27);
+  machine.group.position.set(0, 0, -1.38);          // 눈에서 화면까지 약 1.25m
   machine.group.scale.setScalar(0.9);
   scene.add(machine.group);
   const atm = buildATM(scene);
   const shelf = buildShelf(scene);
   const table = buildTable(scene);
   const phone = buildPhone(scene, table.group, table.top);
-  const paytable = buildPaytable(scene, new THREE.Vector3(-0.95, 1.9, -HD + 0.004));                  // 슬롯머신 바로 왼쪽 벽의 지급표 종이
+  const paytable = buildPaytable(scene, new THREE.Vector3(-0.78, 1.42, -HD + 0.004));                  // 슬롯머신 바로 옆(왼쪽) 벽의 지급표 종이
   const trapdoor = buildTrapdoor(scene);
   const hatch = buildCeilingHatch(scene);
   const shaft = buildShaft(scene);

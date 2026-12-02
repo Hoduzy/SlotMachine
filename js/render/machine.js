@@ -18,6 +18,7 @@ import { getTexture, canvasTexture } from './textures.js';
 import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG } from './led.js';
 import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum } from './pixfont.js';
 import { makeDisplay } from './display.js';
+import { drawCoin } from '../coin.js';
 
 const CELL = 32, BORDER = 4;                       // 아이콘(32px)이 셀에 1:1 로 들어간다
 export const SCREEN_W = COLS * CELL + BORDER * 2;  // 168
@@ -461,11 +462,13 @@ class MachineLED {
         else { drawSegCharLayers(bg.ctx, fg.ctx, blank ? ' ' : ch, cx, 4, 10, 20, 3); cx += 13; }
       }
     };
-    if (this.total != null) {                                  // "+합계"
+    if (this.total != null) {                                  // "+합계" + 코인 아이콘
       const str = crazy ? r() + r() + r() : String(this.total);
-      const px = Math.max(40, 118 - numWidth(str) - 13);        // "+" 는 숫자 바로 앞에
+      const right = 96;
+      const px = Math.max(40, right - numWidth(str) - 13);        // "+" 는 숫자 바로 앞에
       fg.ctx.fillStyle = LED_ON; fg.ctx.fillRect(px, 13, 9, 3); fg.ctx.fillRect(px + 3, 10, 3, 9);
-      drawNum(str, 118);
+      drawNum(str, right);
+      drawCoin(fg.ctx, 100, 4, 20);
     } else {                                                   // 해골 아이콘 + 확률
       fg.ctx.fillStyle = LED_ON;
       SKULL_ICON.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') fg.ctx.fillRect(40 + x, 8 + y, 1, 1); }));

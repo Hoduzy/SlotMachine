@@ -11,6 +11,7 @@
 export const ASSET_PATHS = {
   symbol: id => `assets/images/symbols/${id}.png`,
   charm: id => `assets/images/charms/${id}.png`,
+  sprite: name => `assets/sprites/${name}.png`,
   model: name => `assets/models/${name}.glb`,
   sound: name => `assets/sounds/${name}.mp3`,
 };
