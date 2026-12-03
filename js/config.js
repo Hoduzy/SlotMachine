@@ -33,11 +33,11 @@ export const ROUNDS_PER_DEADLINE = 3;
 
 export const ROUND_OPTIONS = [
   { id: 'many', spins: 7, coins: 2 },
-  { id: 'few',  spins: 3, coins: 8 },
+  { id: 'few',  spins: 3, coins: 10 },
 ];
 
 // 기한별 빚
-export const BASE_DEBTS = [50, 120, 300, 800, 2000];
+export const BASE_DEBTS = [60, 145, 360, 960, 2400];
 export const DEBT_GROWTH = 2.5;
 export function baseDebt(index) {
   if (index < BASE_DEBTS.length) return BASE_DEBTS[index];

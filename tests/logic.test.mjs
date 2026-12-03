@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, defaultMods, anticipation, buildWeights, rollGrid, skullChance } from '../js/slot.js';
-import { baseDebt, SYMBOLS } from '../js/config.js';
+import { baseDebt, SYMBOLS, ROUND_OPTIONS } from '../js/config.js';
 import { Game } from '../js/game.js';
 
 const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
@@ -150,8 +150,8 @@ test('해골 3개: 무효 / 5개: 절반 / 해골은 패턴 아님', () => {
   assert.equal(r.wins.length, 1); // 체리 3연속만
 });
 
-test('기한별 빚: 50, 120, 300, 800, 2000, 이후 2.5배', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(baseDebt), [50, 120, 300, 800, 2000, 5000, 12500]);
+test('기한별 빚: 60, 145, 360, 960, 2400, 이후 2.5배', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(baseDebt), [60, 145, 360, 960, 2400, 6000, 15000]);
 });
 
 test('심볼 가치 / 가중치 표', () => {
@@ -206,7 +206,7 @@ test('라운드/상점/기한/게임오버 흐름', () => {
   assert.equal(g.state.round, 2);
   g.leaveShop();
   playRound(g, 'few');
-  assert.equal(g.state.wallet, 10);
+  assert.equal(g.state.wallet, ROUND_OPTIONS[0].coins + ROUND_OPTIONS[1].coins);
   g.leaveShop();
   playRound(g, 'few');
   assert.equal(g.state.phase, 'gameover');
@@ -217,13 +217,13 @@ test('빚 상환 → 전화 → 거래 → 다음 기한', () => {
   g.newGame();
   g.chooseRound('many');
   g.state.wallet = 100;
-  assert.equal(g.deposit(999), 50); // 빚 이상은 입금 안 됨
-  assert.equal(g.state.wallet, 50);
+  assert.equal(g.deposit(999), baseDebt(0)); // 빚 이상은 입금 안 됨
+  assert.equal(g.state.wallet, 100 - baseDebt(0));
   while (g.state.spinsLeft) { g.forceNextGrid(BLANK); g.spin(); }
   g.endRound(); g.leaveShop(); playRound(g); g.leaveShop(); playRound(g);
   assert.equal(g.state.phase, 'phone');
   assert.equal(g.state.deadline, 1);
-  assert.equal(g.state.debt, 120);
+  assert.equal(g.state.debt, baseDebt(1));
   assert.equal(g.state.deposited, 0);
   const offers = g.answerPhone();
   assert.equal(offers.length, 3);
@@ -254,7 +254,7 @@ test('부적: 토끼발/숟가락/탄 카드/복권/이빨/병뚜껑/손목시�
   g2.newGame();
   ['cap', 'wristwatch', 'wristwatch', 'pocketwatch'].forEach(id => g2.addCharm(id));
   const opts = g2.roundOptions();
-  assert.deepEqual(opts.map(o => [o.spins, o.coins, o.capCoins]), [[8, 8, 2], [4, 32, 2]]);
+  assert.deepEqual(opts.map(o => [o.spins, o.coins, o.capCoins]), [[8, ROUND_OPTIONS[0].coins * 4, 2], [4, ROUND_OPTIONS[1].coins * 4, 2]]);
   g2.advanceDeadline();
   assert.equal(g2.capIncome(), 3);
 });
@@ -341,7 +341,7 @@ test('전화 거래 효과', () => {
   g.state.phase = 'phone'; g.state.phoneOffers = ['freecharm'];
   g.acceptDeal(0);
   assert.equal(g.state.charms.length, 1);
-  assert.equal(g.state.debt, Math.ceil(50 * 1.25));
+  assert.equal(g.state.debt, Math.ceil(baseDebt(0) * 1.25));
 });
 
 test('저장/불러오기 왕복 + 저장소 실패에도 진행', () => {
@@ -471,7 +471,7 @@ test('정산 ②: 충분하면 정산 단계 — 레버 잠김, 상점 이용, �
   assert.equal(s.phase, 'settle'); assert.equal(g.owed(), 10);
   assert.equal(g.deposit(999), 10);                        // 남은 빚만큼만 입금
   assert.equal(s.phase, 'phone');                          // 기한 통과 → 전화
-  assert.equal(s.deadline, 1); assert.equal(s.debt, 120); assert.equal(s.deposited, 0);
+  assert.equal(s.deadline, 1); assert.equal(s.debt, baseDebt(1)); assert.equal(s.deposited, 0);
   assert.equal(s.wallet, 70 - 40);
   assert.equal(s.stats.deadlinesCleared, 1);
   assert.deepEqual(ev, ['settleStart', 'settlePaid', 'deadlinePassed']);

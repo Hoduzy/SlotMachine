@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
+import { baseDebt } from '../config.js';
 import { getCharmIcon, ICON_SIZE } from '../icons.js';
 import { mat, screenMat, FLAG_CAP } from './ps1.js';
 import { makeDisplay } from './display.js';
@@ -111,7 +112,8 @@ function buildDetails(scene, decal, k = 0) {
     const tape = mesh(new THREE.PlaneGeometry(0.035, 0.012), mat({ color: 0xb8a67a, transparent: true, opacity: 0.75, depthWrite: false }), x, y + h / 760, -HD + 0.005, scene);
     tape.rotation.z = rot + 0.2;
   };
-  const rc = [['RECEIPT', 'DEBT  50', 'PAID   0', 'DUE   ??', 'THANK', 'YOU'], ['RECEIPT', 'CHERRY  2', 'LEMON   3', 'TOTAL   5'], ['NO REFUND', 'DEBT 120', 'PAID  0'], ['OVERDUE', 'DEBT 300', 'DUE  NOW'], ['PAST DUE', 'DEBT 2000', 'GOOD LUCK']];
+  const D = i => String(baseDebt(i));
+  const rc = [['RECEIPT', 'DEBT  ' + D(0), 'PAID   0', 'DUE   ??', 'THANK', 'YOU'], ['RECEIPT', 'CHERRY  2', 'LEMON   3', 'TOTAL   5'], ['NO REFUND', 'DEBT ' + D(1), 'PAID  0'], ['OVERDUE', 'DEBT ' + D(2), 'DUE  NOW'], ['PAST DUE', 'DEBT ' + D(4), 'GOOD LUCK']];
   receipt(-mir * 1.05, 1.55, 0.07, rc[k % 5], 36, 14 + rc[k % 5].length * 9 + 16);
   receipt(mir * 1.62, 1.6, -0.08, rc[(k + 2) % 5], 36, 14 + rc[(k + 2) % 5].length * 9 + 16);
   receipt(-mir * 1.62, 1.1, 0.05, rc[(k + 3) % 5], 36, 14 + rc[(k + 3) % 5].length * 9 + 16);

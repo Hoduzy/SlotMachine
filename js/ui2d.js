@@ -91,6 +91,7 @@ export class UI2D {
     // 슬롯머신 LED
     $('#led-spins').textContent = pad(s.spinsLeft, 2);
     $('#led-coins').textContent = pad(wallet, 5);
+    if (!this.busy) $('#luck-readout').textContent = `LUCK ${g.confirmedLuck()}`;      // 레버 전: 확정 행운(기본 + 상시 부적)
 
     // 버튼 / 라운드 선택
     const spinBox = $('#spin-controls'), chooseBox = $('#choose-box'), shopNote = $('#shop-note');
@@ -333,6 +334,7 @@ export class UI2D {
     const res = g.spin();
     this.display = { wallet: res.walletBefore };
     this.render();
+    if (res.luck) $('#luck-readout').textContent = `LUCK ${res.luck.total}` + (res.luck.voluntary ? ` (자발적 +${res.luck.voluntary})` : '') + (res.luck.extras.length ? ` (부적 ${res.luck.extras.map(e => '+' + e.add).join(' ')})` : '');
     $('#win-readout').textContent = '';
     for (const row of this.cells) for (const o of row) o.cell.classList.remove('hit', 'dim', 'tense', 'peeked');
 

@@ -237,7 +237,7 @@ export class Director {
       await this.wait(450 * sp);
       room.table.setPower(true); audio.play('boot', { step: 1 });
       await this.wait(350 * sp);
-      // 왼쪽(약 38°) ATM 쪽으로 고개를 돌리면 화면이 켜지고 첫 빚 "50" 이 깜빡인다
+      // 왼쪽(약 38°) ATM 쪽으로 고개를 돌리면 화면이 켜지고 첫 빚(baseDebt(0))이 깜빡인다
       await this.tween(800 * sp, k => { ui.cine.yaw = VIEWS.left.yaw * ease(k); });
       room.atm.setPower(true); audio.play('boot', { step: 2 });
       room.atm.blink(2.6);
