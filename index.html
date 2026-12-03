@@ -43,25 +43,29 @@
     text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 2px 0 #000; }
   .coin { display: inline-block; width: .8em; height: 1em; background: var(--coin-url) center / contain no-repeat; image-rendering: pixelated; vertical-align: -.14em; margin-left: .12em; }
   .tk { display: inline-block; width: 2.1em; height: 1em; background: var(--ticket-url) center / contain no-repeat; image-rendering: pixelated; vertical-align: -.14em; margin: 0 .1em; }
-  /* 왼쪽 위: 지갑 금액(쉼표, 코인 아이콘) + 남은 스핀 수 — 박스 없이 굵은 픽셀 느낌 + 검은 외곽선/그림자 */
-  #hud-money { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 5; pointer-events: none; color: #f4efe6;
-    transform-origin: left top;
-    text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1px -1px #000, 1px -1px #000, -1px 1px #000, 1px 1px #000, 0 4px 0 #000; }
-  #hm-wallet { font-size: 48px; line-height: 52px; transform-origin: left center; white-space: nowrap; }
-  #hm-tickets { font-size: 32px; line-height: 36px; white-space: nowrap; transform-origin: left center; }
+  /* 왼쪽 위: 지갑 금액(쉼표, 코인 아이콘) + 남은 스핀 수 + 티켓 — 작게, 전부 주황. 외곽선은 1px 어두운 갈색(8방향 text-shadow) + 아래 그림자 */
+  #hud-money { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); z-index: 5; pointer-events: none; color: #ff9a2e;
+    transform-origin: left top; font-variant-numeric: tabular-nums;
+    text-shadow: -1px 0 #1a0a04, 1px 0 #1a0a04, 0 -1px #1a0a04, 0 1px #1a0a04, -1px -1px #1a0a04, 1px -1px #1a0a04, -1px 1px #1a0a04, 1px 1px #1a0a04, 0 2px 0 #1a0a04; }
+  #hud-money .hm-l { color: #c46a1e; }
+  #hm-wallet { font-size: 32px; line-height: 36px; transform-origin: left center; white-space: nowrap; display: flex; align-items: center; }
+  #hm-wallet .coin { width: .76em; height: .95em; margin-left: .3em; vertical-align: 0; background-position: left center; }
+  #hm-spins, #hm-tickets { font-size: 16px; line-height: 20px; white-space: nowrap; }
+  #hm-tickets { display: flex; align-items: center; transform-origin: left center; }
+  #hm-tickets .tk { width: 1.95em; height: .95em; margin: 0 .3em 0 0; vertical-align: 0; }
+  #hm-tickets .hm-l { margin-right: .3em; }
   #hm-tickets.up .tk { animation: tkbounce .55s cubic-bezier(.3,1.8,.5,1), coinspark .5s steps(2); }
   #hm-tickets.down { animation: hmdown .6s steps(2); }
   @keyframes tkbounce { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-9px) scale(1.3) rotate(-6deg); } 60% { transform: translateY(0) scale(.92); } 100% { transform: none; } }
   .flytk { position: fixed; width: 66px; height: 32px; z-index: 40; pointer-events: none; background: var(--ticket-url) center / contain no-repeat; image-rendering: pixelated; filter: drop-shadow(0 0 4px #ff9a2a); }
-  #hm-spins { font-size: 32px; line-height: 36px; white-space: nowrap; }
   #hm-wallet.up { animation: hmup .4s ease-out; }
   #hm-wallet.up .coin { animation: coinspark .5s steps(2); }
   #hm-wallet.down { animation: hmdown .6s steps(2); }
   @keyframes hmup { 30% { transform: scale(1.14); } }
   @keyframes coinspark { 50% { filter: brightness(2.4) saturate(1.4); } }
-  @keyframes hmdown { 0%, 40%, 80% { color: #ff3a2a; } 20%, 60%, 100% { color: #f4efe6; } }
+  @keyframes hmdown { 0%, 40%, 80% { color: #ff3a2a; } 20%, 60%, 100% { color: #ff9a2e; } }
   #hm-spins-n.low { animation: lowblink 1.6s ease-in-out infinite; }
-  @keyframes lowblink { 0%, 100% { color: #f4efe6; } 50% { color: #ff8a1e; } }
+  @keyframes lowblink { 0%, 100% { color: #ff9a2e; } 50% { color: #ff3a2a; } }
   #hud-money.jack { color: #ffe27a; animation: jackshake .1s steps(2) infinite; }
   @keyframes jackshake { 0% { transform: translate(-2px, 1px); } 50% { transform: translate(2px, -1px); } }
   #btn-help, #btn-gear { position: fixed; top: max(10px, env(safe-area-inset-top)); pointer-events: auto; }
@@ -158,16 +162,18 @@
   #screen.gameover { background: #000; }
   #screen.gameover .card { background: transparent; border: 0; }
   #screen.gameover .card { max-width: 920px; }
-  .go-title { white-space: nowrap; color: #cc2a1d; font-size: 96px; line-height: 112px; letter-spacing: 6px; margin: 0 0 6px; text-shadow: 4px 4px 0 #3a0a06; }
-  @media (max-width: 760px) { .go-title { font-size: 64px; line-height: 80px; } }
-  .led-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 8px auto; padding: 8px 18px; max-width: 640px; background: #150a05; border: 2px solid #3a1c0a; box-shadow: inset 0 0 14px #000, 0 0 12px #ff8a1e10; }
-  .led-l { color: #8a4a1a; font-size: 16px; letter-spacing: 2px; }
-  .led-v { color: var(--led); font-size: 32px; line-height: 40px; letter-spacing: 2px; text-shadow: 0 0 8px #ff8a1ebb; }
-  .led-row .coin { display: inline-block; vertical-align: middle; margin-left: -8px; }
-  .led-icons { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  #screen.gameover .card { max-height: none; overflow: visible; padding: 8px 18px; }
+  .go-title { white-space: nowrap; color: #cc2a1d; font-size: 64px; line-height: 72px; letter-spacing: 4px; margin: 0 0 8px; text-shadow: 4px 4px 0 #3a0a06; }
+  /* 기록 행: 왼쪽 라벨 / 오른쪽 값 칸(flex: 숫자 → 간격(글자 높이 30%) → 아이콘). 값이 길면 JS 가 글자 크기를 32 → 16px 로 줄인다 */
+  .led-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 6px auto; padding: 4px 16px; min-height: 48px; max-width: 640px; box-sizing: border-box; background: #150a05; border: 2px solid #3a1c0a; box-shadow: inset 0 0 14px #000, 0 0 12px #ff8a1e10; }
+  .led-l { color: #8a4a1a; font-size: 16px; line-height: 20px; letter-spacing: 2px; flex: none; white-space: nowrap; }
+  .led-v { display: flex; align-items: center; justify-content: flex-end; gap: .3em; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;
+    color: var(--led); font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; text-shadow: 0 0 8px #ff8a1ebb; }
+  .led-v .coin { flex: none; width: .76em; height: .95em; margin: 0; vertical-align: 0; background-position: left center; }
+  .led-icons { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
   .led-icons canvas { image-rendering: pixelated; background: #0006; border: 1px solid #3a1c0a; }
-  .go-best { color: #8a4a1a; letter-spacing: 2px; font-size: 16px; margin: 14px 0 0; }
-  .go-retry { margin-top: 26px; color: var(--led); font-size: 32px; letter-spacing: 8px; animation: goblink 1s steps(2) infinite; cursor: pointer; padding: 12px; }
+  .go-best { color: #8a4a1a; letter-spacing: 2px; font-size: 16px; line-height: 20px; margin: 10px 0 0; }
+  .go-retry { margin-top: 12px; color: var(--led); font-size: 32px; line-height: 36px; letter-spacing: 8px; animation: goblink 1s steps(2) infinite; cursor: pointer; padding: 8px; }
   .go-retry.pulled { animation: none; color: #fff4b8; }
   @keyframes goblink { 50% { opacity: .1; } }
   .go-deadline { color: #d9822b; font-size: 32px; margin: 4px 0 16px; letter-spacing: 2px; }
@@ -202,7 +208,7 @@
 <canvas id="view"></canvas>
 
 <div id="hud-info"></div>
-<div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins">남은 스핀 수: <span id="hm-spins-n">0</span></div><div id="hm-tickets"><span class="tk" id="hm-tk"></span>× <span id="hm-tk-n">0</span></div></div>
+<div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins"><span class="hm-l">남은 스핀 수:</span> <span id="hm-spins-n">0</span></div><div id="hm-tickets"><span class="tk" id="hm-tk"></span><span class="hm-l">×</span><span id="hm-tk-n">0</span></div></div>
 <div id="hud-top">
   <button class="btn small" id="btn-help">?</button>
   <button class="btn small" id="btn-gear" aria-label="설정">설정</button>

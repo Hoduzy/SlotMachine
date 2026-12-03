@@ -162,6 +162,10 @@ export class ReelScreen {
     this.ctx = this.canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
     this.texture = canvasTexture(this.canvas);
+    // 글자 전용 2배 해상도 레이어 (라운드 옵션 카드·안내 문구). 유리 반사보다 앞에 놓여 반사 줄무늬가 글자 위를 지나가지 않는다
+    this.hi = document.createElement('canvas'); this.hi.width = SCREEN_W * 2; this.hi.height = SCREEN_H * 2;
+    this.hctx = this.hi.getContext('2d'); this.hctx.imageSmoothingEnabled = false;
+    this.hiTex = canvasTexture(this.hi); this.hiUsed = false;
     this.noise = makeCellNoise();
     this.cols = [];
     for (let c = 0; c < COLS; c++) this.cols.push({ spinning: false, off: 0, speed: 0, syms: [rand(), rand(), rand(), rand()], bounce: 0 });
@@ -284,6 +288,8 @@ export class ReelScreen {
   draw() {
     const x = this.ctx;
     x.fillStyle = CELL_BG; x.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    const usesHi = (this.mode === 'choose' && this.options) || this.mode === 'shop';
+    if (usesHi || this.hiUsed) { this.hctx.clearRect(0, 0, this.hi.width, this.hi.height); this.hiTex.needsUpdate = true; this.hiUsed = usesHi; }
     if (this.mode === 'dark') return;
     if (this.mode === 'phone') { // 지직거리는 화면
       for (let i = 0; i < 300; i++) { x.fillStyle = Math.random() < 0.5 ? '#2a2c26' : '#111'; x.fillRect((Math.random() * SCREEN_W) | 0, (Math.random() * SCREEN_H) | 0, 4, 2); }
@@ -382,27 +388,29 @@ export class ReelScreen {
     }
   }
 
+  /** 안내 문구 (2배 레이어, 48px → 화면에서 약 1.6 텍셀/폰트 픽셀) */
   drawOverlay(lines) {
-    const x = this.ctx;
-    x.fillStyle = CELL_BG; x.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    const total = lines.length * 12 + (lines.length - 1) * 8;
-    lines.forEach((l, i) => drawText(x, l, SCREEN_W / 2, Math.round((SCREEN_H - total) / 2) + i * 20, 1, i === 0 ? CARD_CREAM : CARD_ORANGE, 'center'));
+    const x = this.hctx, W = this.hi.width, H = this.hi.height;
+    const ss = lines.map(l => fitScale(l, W - 32, 3, 2));
+    const hs = ss.map(s => 12 * s), gap = 16, total = hs.reduce((a, h) => a + h, 0) + gap * (lines.length - 1);
+    let y = Math.round((H - total) / 2) - 2 * ss[0];
+    lines.forEach((l, i) => { drawText(x, l, W / 2, y, ss[i], i === 0 ? CARD_CREAM : CARD_ORANGE, 'center'); y += hs[i] + gap; });
   }
 
-  /** 라운드 옵션 카드 2장 (위/아래). 카드마다 두 줄: "7 SPINS" / "+2¢" — 탁한 크림색 / 주황 */
+  /** 라운드 옵션 카드 2장 (위/아래) — 2배 레이어. 1줄 "7 SPINS" 64px(카드 폭의 약 70%), 2줄 "+2[코인]  +2[티켓]" 48px, 아이콘은 글자 높이에 맞춤.
+   *  이 레이어의 1텍셀 ≈ 저해상도 화면 0.47px 이라, 폰트 1px 이 화면 1px 이상이 되도록 48px 이상만 쓴다 */
   drawChoose() {
-    const x = this.ctx;
+    const x = this.hctx, W = this.hi.width;
     const blink = Math.floor(this.t * 3) % 2 === 0;
     this.options.forEach((o, i) => {
-      const bx = 6, by = 5 + i * 48, bw = 156, bh = 46;
-      frameRect(x, bx, by, bw, bh, 2, blink ? CARD_FRAME_HI : CARD_FRAME);
-      drawText(x, `${o.spins} SPINS`, SCREEN_W / 2, by + 6, 1, CARD_CREAM, 'center');
-      // 둘째 줄: "+코인¢" 와 (있으면) "+티켓¤" 를 나란히 — 아이콘은 화면 텍스처라 팔레트 제외
+      const bx = 12, by = 4 + i * 100, bw = W - 24, bh = 98;
+      frameRect(x, bx, by, bw, bh, 4, blink ? CARD_FRAME_HI : CARD_FRAME);
+      const head = `${o.spins} SPINS`;
+      drawText(x, head, W / 2, by + 2, fitScale(head, bw - 24, 4, 3), CARD_CREAM, 'center');
       const coins = `+${o.coins + o.capCoins}¢`, tk = o.tickets ? `+${o.tickets}¤` : null;
-      const sc = 1;
-      const wc = textWidth(coins, sc), wt = tk ? textWidth(tk, sc) : 0, gap = tk ? 10 : 0;
-      let px = Math.round(SCREEN_W / 2 - (wc + gap + wt) / 2);
-      const ty = by + 26;
+      const sc = fitScale(tk ? coins + '  ' + tk : coins, bw - 24, 3, 2);
+      const wc = textWidth(coins, sc), wt = tk ? textWidth(tk, sc) : 0, gap = tk ? 12 * sc : 0;
+      const px = Math.round(W / 2 - (wc + gap + wt) / 2), ty = by + 52;
       drawText(x, coins, px, ty, sc, CARD_ORANGE);
       if (tk) drawText(x, tk, px + wc + gap, ty, sc, '#8ae070');
     });
@@ -565,7 +573,8 @@ export function buildSlotMachine() {
   const scr = add(new THREE.PlaneGeometry(sw, sh), screenMat(screen.texture), 0, 1.25, 0.148);
   scr.userData.action = 'screen';
   targets.push(scr);
-  add(new THREE.PlaneGeometry(sw, sh), screenMat(screen.fx.texture, { cut: true }), 0, 1.25, 0.152);     // 효과 레이어(당첨금 팝업 등): 릴 위에 겹침
+  add(new THREE.PlaneGeometry(sw, sh), screenMat(screen.fx.texture, { cut: true }), 0, 1.25, 0.152);
+  add(new THREE.PlaneGeometry(sw, sh), screenMat(screen.hiTex, { cut: true }), 0, 1.25, 0.156);       // 2배 글자 레이어 (유리 앞)     // 효과 레이어(당첨금 팝업 등): 릴 위에 겹침
   // 유리 한 겹 (색만 섞고 렌더 타깃의 마커 알파는 건드리지 않는다)
   const glassMat = ps1ify(new THREE.MeshBasicMaterial({
     map: getGlass(), transparent: true, depthWrite: false,

@@ -1309,21 +1309,27 @@ export class UI3D {
     sc.classList.add('gameover');
     body.appendChild(el('h1', 'go-title', 'GAME OVER'));
     const top = Object.entries(st.patternCounts || {}).sort((a, b) => b[1] - a[1])[0];
-    const row = (label, value, extra) => { const r = el('div', 'led-row'); const v = el('span', 'led-v', value); if (extra) v.appendChild(extra); r.append(el('span', 'led-l', label), v); body.appendChild(r); return r; };
+    const fits = [];
+    const row = (label, value, coin) => {                 // 값 칸: 숫자 → 간격 → 코인 아이콘 (flex, 겹치지 않음)
+      const r = el('div', 'led-row'); const v = el('span', 'led-v');
+      v.appendChild(el('span', 'led-n', value)); if (coin) v.appendChild(el('i', 'coin'));
+      r.append(el('span', 'led-l', label), v); body.appendChild(r); fits.push(v); return r;
+    };
     row('REACHED', `DEADLINE ${s.deadline + 1}`);
-    row('TOTAL EARNED', fmtNum(st.totalWon), el('i', 'coin'));
-    row('BEST SPIN', fmtNum(st.biggestWin), el('i', 'coin'));
+    row('TOTAL EARNED', fmtNum(st.totalWon), true);
+    row('BEST SPIN', fmtNum(st.biggestWin), true);
     row('TOP PATTERN', top ? `${PATTERN_MAP[top[0]] ? PATTERN_MAP[top[0]].name : top[0]} ×${top[1]}` : '—');
     const ch = el('div', 'led-row led-charms');
     ch.appendChild(el('span', 'led-l', 'CHARMS'));
     const box = el('span', 'led-icons');
-    if (s.charms.length) for (const c of s.charms) { const i = iconElement('charm', c.id, 2); i.title = CHARMS[c.id] ? CHARMS[c.id].name : c.id; box.appendChild(i); }
+    if (s.charms.length) for (const c of s.charms) { const i = iconElement('charm', c.id, 1); i.title = CHARMS[c.id] ? CHARMS[c.id].name : c.id; box.appendChild(i); }
     else box.appendChild(el('span', 'led-v', '—'));
     ch.appendChild(box); body.appendChild(ch);
     if (best) body.appendChild(el('p', 'go-best', `BEST  ${best.deadline} / ${fmtNum(best.biggestWin)}`));
     const retry = el('div', 'go-retry', 'PULL TO RETRY');
     body.appendChild(retry);
     sc.classList.add('open');
+    for (const v of fits) if (v.scrollWidth > v.clientWidth + 1) v.style.fontSize = '16px';    // 자리수가 많으면 칸 안에 들어오게 한 단계(16px) 줄인다
     sc.onclick = null;
     const opened = performance.now();
     const go = e => {
