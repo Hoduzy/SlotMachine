@@ -475,7 +475,7 @@ export class UI3D {
           // 패턴 하나: 음(뒤로 갈수록 높아짐) → 테두리 번쩍 + 반투명 주황 도형 + 칸 위에 이름 → 잠시 뒤 당첨금이 떠오름
           const tier = w.tier || 1, anchor = this.patternAnchor(w.cells);
           audio.play('pattern', { step: idx });
-          reel.showShape(w, 0.55); reel.addBorder(w); reel.patternName(w.name, anchor, tier === 5);
+          reel.showShape(w, 0.55); reel.addBorder(w);
           // 코인 파티클(화면 아래로 떨어지는 쪽): 뒤쪽 패턴일수록 크게 — 지그·재그 20개, 지상·천상·눈 40개 + 약한 흔들림. 나머지는 당첨금 비례(5~19, 잭팟은 5~250)
           const prop = 5 + 150 * w.amount / debt;
           const count = tier === 4 ? 20 : tier === 5 ? 40 : tier === 6 ? prop : Math.min(19, prop);
