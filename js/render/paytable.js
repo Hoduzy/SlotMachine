@@ -121,7 +121,12 @@ export function drawInk(ctx, data) {
   const sk = data.symbols.find(s => s.id === 'skull');
   const sy = 28 + 3 * 20;
   ctx.drawImage(halftone(getSymbolIcon('skull'), RED), M, sy);
-  drawText(ctx, `${fmt(sk.base)} / ${data.skullBust}개 이상 = 무효`, M + 22, sy + 2, 1, RED);
+  const sw = drawText(ctx, `${fmt(sk.base)} / ${data.skullBust}개+ 무효`, M + 22, sy + 2, 1, RED);
+  {                                                             // 그 옆에 "해골 3개 이상 나올 확률" — 부적·거래로 바뀌면 파란 볼펜으로 고쳐 쓴다
+    const sp = data.skullPct, printed = sp.base.toFixed(1) + '%', px = M + 22 + sw + 10;
+    const w = drawText(ctx, printed, px, sy + 2, 1, RED);
+    if (Math.abs(sp.now - sp.base) > 1e-9) { strike(ctx, px, sy + 4, w, GLYPH_H - 2); handwrite(ctx, sp.now.toFixed(1) + '%', px + w + 5, sy + 1); }
+  }
   ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, sy + 22, 2, 1);
 
   // 패턴 11종: 5x3 격자 그림(해당 칸 검게) + "×4" 배수. 두 줄(열)로 나눠 6행 x 2열. 내용은 패턴 데이터 표에서 자동으로
@@ -200,7 +205,7 @@ export function buildPaytable(scene, pos = new THREE.Vector3(-0.8, 1.45, -1.5)) 
     /** mods = game.computeMods(). 값이 바뀐 경우에만 잉크 레이어를 다시 그린다 */
     update(mods) {
       const data = buildPaytableData(mods);
-      const s = JSON.stringify([data.symbols.map(x => x.now), data.patterns.map(x => x.now), data.global]);
+      const s = JSON.stringify([data.symbols.map(x => x.now), data.patterns.map(x => x.now), data.global, data.skullPct.now]);
       if (s === sig) return;
       sig = s;
       drawInk(ictx, data);

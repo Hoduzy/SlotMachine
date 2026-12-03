@@ -120,6 +120,7 @@ export class Game {
     const base = freshState();
     this.state = { ...base, ...saved, mods: { ...base.mods, ...saved.mods }, stats: { ...base.stats, ...saved.stats, patternCounts: { ...(saved.stats && saved.stats.patternCounts) } }, peek: null, forced: null, forcedLuck: null };
     if (this.state.phase === 'settle') this.state.settle = { ...this.state.settle };
+    if (this.state.shop && this.state.shop.stock) this.state.shop = { ...this.state.shop, stock: this.state.shop.stock.map(it => (it.sold || !CHARMS[it.id] ? it : { ...it, price: this.priceOf(it.id) })) };   // 부적 가격이 바뀌었으면 저장된 진열 가격도 지금 규칙으로 (효과는 원래 매번 CHARMS·computeMods 에서 계산)
     this.emit('change', this.state);
     return true;
   }
@@ -162,7 +163,7 @@ export class Game {
     pm.jackpot = (pm.jackpot + d.jackpotBonus) * Math.pow(2, n('lottery'));   // 구멍 난 복권: 잭팟 패턴 배수 ×2
     m.globalMult = d.globalMult;
     m.toothPerSkull = 3 * n('tooth') + d.toothBonus;
-    m.weightBonus.skull = (m.weightBonus.skull || 0) + 2 * n('cathair');             // 검은 고양이 털(저주): 해골 가중치 +2
+    m.weightBonus.skull = (m.weightBonus.skull || 0) + 4 * n('cathair');             // 검은 고양이 털(저주): 해골 가중치 +4
     if (n('dice')) m.luckSymbolMult = { seven: Math.pow(3, n('dice')), gem: Math.pow(3, n('dice')) };   // 금 간 주사위
     return m;
   }
@@ -243,8 +244,8 @@ export class Game {
   }
 
   // ── 행운 ────────────────────────────────────────────────
-  /** 항상 발동하는 부적의 행운 (네잎 클로버 +1, 검은 고양이 털 +3) */
-  alwaysLuck() { return this.count('clover') * 1 + this.count('cathair') * 3; }
+  /** 항상 발동하는 부적의 행운 (네잎 클로버 +1, 검은 고양이 털 +2) */
+  alwaysLuck() { return this.count('clover') * 1 + this.count('cathair') * 2; }
   /** 레버를 당기기 전에 이미 확정된 행운 = 기본 + 항상 발동 부적 */
   confirmedLuck() { return Math.min(LUCK_MAX, (this.state ? this.state.luckBase : 0) + this.alwaysLuck()); }
   /** 자발적 행운 확률 (녹슨 편자 하나당 +8%p) */

@@ -25,7 +25,7 @@ export const CHARMS = {
   chili:      { name: '풋고추',             tickets: 1, desc: '스핀마다 15% 확률로 행운 +7. 9번 쓰면 시들어 부서진다' },
   horseshoe:  { name: '녹슨 편자',          tickets: 5, desc: '자발적 행운 확률 8% → 16%' },
   dice:       { name: '금 간 주사위',       tickets: 4, desc: '행운 심볼 선택 시 세븐·보석 가중치 ×3' },
-  cathair:    { name: '검은 고양이 털',     tickets: 1, desc: '행운 +3. 해골 가중치 +2' },
+  cathair:    { name: '검은 고양이 털',     tickets: 2, desc: '행운 +2. 대신 해골이 훨씬 자주 나온다.' },
   candle:     { name: '초 토막',        tickets: 5, desc: '트랩도어에서 한 번 살아남는다. 쓰면 사라진다' },
 };
 

@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import { SYMBOLS, SYMBOL_IDS, ROWS, COLS, SKULL_BUST } from './config.js';
 import { PATTERNS } from './patterns.js';
+import { buildWeights, skullChance } from './slot.js';
 
 /** 지급표의 패턴 줄 — 패턴 데이터 표(patterns.js)에서 그대로. cells 는 그림에서 검게 칠할 칸 (대표 모양) */
 export function patternDefs() {
@@ -22,6 +23,7 @@ export function buildPaytableData(mods) {
     symbols: SYMBOL_IDS.map(id => ({ id, base: SYMBOLS[id].value, now: SYMBOLS[id].value + ((mods.symbolBonus && mods.symbolBonus[id]) || 0) })),
     patterns: patternDefs().map(d => ({ id: d.id, label: d.label, cells: d.cells, base: d.base, now: Math.round(d.now(mods) * 100) / 100 })),
     skullBust: SKULL_BUST,
+    skullPct: { base: Math.round(skullChance(buildWeights()) * 1000) / 10, now: Math.round(skullChance(buildWeights(mods.weightBonus || {})) * 1000) / 10 },   // 해골 3개 이상 확률(%) — 슬롯머신 LED 와 같은 계산
     global: Math.round((mods.globalMult || 1) * 100) / 100,
     rows: ROWS, cols: COLS,
   };

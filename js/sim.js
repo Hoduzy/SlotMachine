@@ -73,3 +73,31 @@ export function simulateLuck(levels = [0, 4, 8, 12, 15], runs = 10000, seed = 77
   if (typeof console !== 'undefined') (console.table ? console.table(table) : console.log(table));
   return rows;
 }
+
+/**
+ * 부적 하나 있을 때/없을 때 비교: 스핀 runs 번의 평균 수익과 해골 무효(3개 이상) 비율.
+ * 실제 Game 의 행운 계산(기본 행운 0~2 + 항상 부적 + 자발적 행운)과 가중치·배수(computeMods)를 그대로 쓴다.
+ * 콘솔: simulateCharm('cathair')  /  터미널: node tools/sim.mjs charm cathair
+ */
+export function simulateCharm(id = 'cathair', runs = 10000, seed = 4242) {
+  const one = withCharm => {
+    const rng = mulberry32(seed), g = new Game({ rng, luckRng: rng });
+    g.newGame();
+    if (withCharm) g.addCharm(id);
+    const mods = g.computeMods(), w = buildWeights(mods.weightBonus);
+    let sum = 0, bust = 0;
+    for (let i = 0; i < runs; i++) {
+      g.state.luckBase = Math.floor(rng() * 3);                       // 라운드마다 정해지는 기본 행운 0~2
+      const L = g.rollLuck('lever').total;
+      const r = evaluate(applyLuck(rollGrid(w, rng), L, w, rng).grid, mods);
+      if (r.bust) bust++; else sum += r.gross;
+    }
+    return { mean: sum / runs, bustRate: bust / runs, skullChance: g.bustChance() };
+  };
+  const a = one(false), b = one(true);
+  const rows = [{ 조건: '부적 없음', ...a }, { 조건: `${id} 1개`, ...b }];
+  const table = rows.map(r => ({ 조건: r.조건, 스핀: runs, '평균 수익': r.mean.toFixed(2), '해골 무효 비율': (r.bustRate * 100).toFixed(2) + '%', 'LED 해골 확률': (r.skullChance * 100).toFixed(1) + '%' }));
+  table.push({ 조건: '차이', 스핀: '', '평균 수익': ((b.mean / a.mean - 1) * 100).toFixed(1) + '%', '해골 무효 비율': ((b.bustRate - a.bustRate) * 100).toFixed(2) + '%p', 'LED 해골 확률': '' });
+  if (typeof console !== 'undefined') (console.table ? console.table(table) : console.log(table));
+  return { without: a, with: b, gain: b.mean / a.mean - 1 };
+}

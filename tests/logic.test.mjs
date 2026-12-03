@@ -354,7 +354,7 @@ test('티켓: 7스핀만 고르면 기한당 3장, 3스핀만 고르면 9장 (�
 });
 
 test('티켓 가격표: 등급별 장수, 진열 확률 35/30/20/10/5%', () => {
-  const T = { rabbit: 1, cap: 1, cathair: 1, chili: 1, spoon: 2, eye: 2, wristwatch: 2, redstone: 2, clover: 2, card: 3, moth: 3, tooth: 3, fakecoin: 3, metronome: 3, pocketwatch: 4, voodoo: 4, palm: 4, gear: 4, dice: 4, lottery: 5, horseshoe: 5, candle: 5 };
+  const T = { rabbit: 1, cap: 1, chili: 1, cathair: 2, spoon: 2, eye: 2, wristwatch: 2, redstone: 2, clover: 2, card: 3, moth: 3, tooth: 3, fakecoin: 3, metronome: 3, pocketwatch: 4, voodoo: 4, palm: 4, gear: 4, dice: 4, lottery: 5, horseshoe: 5, candle: 5 };
   for (const id of Object.keys(CHARMS)) { assert.equal(CHARMS[id].tickets, T[id], id); assert.equal(CHARMS[id].price, undefined); }
   assert.equal(Object.keys(T).length, Object.keys(CHARMS).length);
   const g = new Game({ rng: seeded(52) }); g.newGame();
@@ -626,13 +626,13 @@ test('행운 계산: 기본 + 항상 발동 부적 + 확률형 부적 + 자발�
   g.state.luckBase = 2;
   assert.equal(g.confirmedLuck(), 2);
   g.addCharm('clover'); g.addCharm('cathair');
-  assert.equal(g.confirmedLuck(), 2 + 1 + 3);
-  assert.equal(g.computeMods().weightBonus.skull, 2);                         // 검은 고양이 털: 해골 가중치 +2
+  assert.equal(g.confirmedLuck(), 2 + 1 + 2);
+  assert.equal(g.computeMods().weightBonus.skull, 4);                         // 검은 고양이 털: 행운 +2, 해골 가중치 +4
   g.chooseRound('many'); g.state.luckBase = 2;
   const r = g.rollLuck('lever');
-  assert.equal(r.total, 6); assert.equal(r.voluntary, 0);
+  assert.equal(r.total, 5); assert.equal(r.voluntary, 0);
   // 항상 발동 합이 15 를 넘어도 자른다
-  for (let i = 0; i < 4; i++) g.state.charms.push({ uid: 900 + i, id: 'cathair' });
+  for (let i = 0; i < 6; i++) g.state.charms.push({ uid: 900 + i, id: 'cathair' });
   assert.equal(g.rollLuck('lever').total, 15);
 });
 
@@ -707,4 +707,25 @@ test('저장: 스핀 연출 중에는 결과를 저장하지 않는다 (스핀 1
   g.endSpinHold();
   assert.equal(st.m.save.wallet, wallet + r.payout); assert.equal(st.m.save.stats.spins, 1);
   assert.equal(st.m.save.stats.patternCounts.h, 1);                                      // 가장 많이 나온 패턴 통계
+});
+
+test('검은 고양이 털 너프: 저장 데이터에도 새 수치(행운 +2, 해골 +4, 가격 2장), 해골 확률 표시가 바로 바뀐다', async () => {
+  const { buildPaytableData } = await import('../js/paytable.js');
+  const g = new Game({ rng: seeded(3) }); g.newGame();
+  const before = g.bustChance(), pt0 = buildPaytableData(g.computeMods()).skullPct;
+  assert.equal(pt0.now, pt0.base);
+  g.addCharm('cathair');
+  assert.ok(g.bustChance() > before * 4, 'LED 해골 확률이 크게 오른다');
+  const pt1 = buildPaytableData(g.computeMods()).skullPct;
+  assert.equal(pt1.now, Math.round(g.bustChance() * 1000) / 10, '지급표와 LED 가 같은 값');
+  assert.ok(pt1.now > pt1.base);
+  // 예전 저장 데이터: 부적 보유 + 진열 가격 1장
+  const saved = JSON.parse(JSON.stringify(g.state));
+  saved.shop = { stock: [{ id: 'cathair', price: 1, sold: false }, { id: 'cathair', price: 1, sold: true }] };
+  const h = new Game({ rng: seeded(4) });
+  assert.ok(h.loadState(saved));
+  assert.equal(h.alwaysLuck(), 2);
+  assert.equal(h.computeMods().weightBonus.skull, 4);
+  assert.equal(h.state.shop.stock[0].price, 2);
+  assert.equal(h.state.shop.stock[1].price, 1, '이미 팔린 칸은 그대로');
 });
