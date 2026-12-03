@@ -30,11 +30,17 @@
   #hud-info { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); color: #d9822b; font-size: 12px; letter-spacing: .5px; white-space: nowrap;
     text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 2px 0 #000; }
   .coin { display: inline-block; width: .8em; height: 1em; background: var(--coin-url) center / contain no-repeat; image-rendering: pixelated; vertical-align: -.14em; margin-left: .12em; }
+  .tk { display: inline-block; width: 2.1em; height: 1em; background: var(--ticket-url) center / contain no-repeat; image-rendering: pixelated; vertical-align: -.14em; margin: 0 .1em; }
   /* 왼쪽 위: 지갑 금액(쉼표, 코인 아이콘) + 남은 스핀 수 — 박스 없이 굵은 픽셀 느낌 + 검은 외곽선/그림자 */
   #hud-money { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 5; pointer-events: none; color: #f4efe6;
     font-family: "SF Mono", Menlo, Consolas, "Courier New", monospace; font-weight: 900; letter-spacing: 1px; transform-origin: left top;
     text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1px -1px #000, 1px -1px #000, -1px 1px #000, 1px 1px #000, 0 4px 0 #000; }
   #hm-wallet { font-size: 38px; line-height: 1.05; transform-origin: left center; white-space: nowrap; }
+  #hm-tickets { font-size: 22px; line-height: 1.2; white-space: nowrap; transform-origin: left center; }
+  #hm-tickets.up .tk { animation: tkbounce .55s cubic-bezier(.3,1.8,.5,1), coinspark .5s steps(2); }
+  #hm-tickets.down { animation: hmdown .6s steps(2); }
+  @keyframes tkbounce { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-9px) scale(1.3) rotate(-6deg); } 60% { transform: translateY(0) scale(.92); } 100% { transform: none; } }
+  .flytk { position: fixed; width: 66px; height: 32px; z-index: 40; pointer-events: none; background: var(--ticket-url) center / contain no-repeat; image-rendering: pixelated; filter: drop-shadow(0 0 4px #ff9a2a); }
   #hm-spins { font-size: 30px; line-height: 1.1; white-space: nowrap; }
   #hm-wallet.up { animation: hmup .4s ease-out; }
   #hm-wallet.up .coin { animation: coinspark .5s steps(2); }
@@ -165,7 +171,7 @@
 <canvas id="view"></canvas>
 
 <div id="hud-info"></div>
-<div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins">남은 스핀 수: <span id="hm-spins-n">0</span></div></div>
+<div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins">남은 스핀 수: <span id="hm-spins-n">0</span></div><div id="hm-tickets"><span class="tk" id="hm-tk"></span>× <span id="hm-tk-n">0</span></div></div>
 <div id="hud-top">
   <button class="btn small" id="btn-help">?</button>
 </div>

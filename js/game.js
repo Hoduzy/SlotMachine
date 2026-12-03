@@ -18,16 +18,16 @@
 // ─────────────────────────────────────────────────────────────
 import {
   ROWS, COLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt, MAX_CHARMS, SHOP_SLOTS,
-  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, LUCK_MAX, LUCK_BASE_MAX, LUCK_VOLUNTARY, LUCK_VOLUNTARY_MIN, LUCK_VOLUNTARY_MAX, SETTLE_SECONDS, SETTLE_FINE, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
+  TICKETS_PER_DEADLINE, REFRESH_TICKETS, STOCK_TIER_WEIGHTS, PHONE_OFFERS, SAVE_VERSION, LUCK_MAX, LUCK_BASE_MAX, LUCK_VOLUNTARY, LUCK_VOLUNTARY_MIN, LUCK_VOLUNTARY_MAX, SETTLE_SECONDS, SETTLE_FINE, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
 } from './config.js';
-import { CHARMS, CHARM_IDS } from './charms.js';
+import { CHARMS, CHARM_IDS, CHARMS_BY_TIER } from './charms.js';
 import { DEALS, DEAL_MAP, dealText } from './deals.js';
 import { defaultMods, buildWeights, rollGrid, applyLuck, evaluate, anticipation, skullChance } from './slot.js';
 
 function freshDealMods() {
   return {
     symbolBonus: {}, weightBonus: {},
-    spinBonus: 0, shopPriceMult: 1, globalMult: 1,
+    spinBonus: 0, charmPriceAdd: 0, globalMult: 1,
     h3Bonus: 0, vShapeBonus: 0, jackpotBonus: 0,
     refreshBonus: 0, roundCoinBonus: 0, toothBonus: 0,
   };
@@ -46,8 +46,10 @@ function freshState() {
     roundOver: false,
     charms: [],               // [{ uid, id, bonus? }]
     nextUid: 1,
+    tickets: 0,               // 부적을 사는 화폐 (기한 통과·라운드 옵션으로 얻고, 다음 기한으로 이월)
     freeRefresh: 0,           // 열쇠로 얻은 무료 새로고침권
-    shop: null,               // { stock:[{id,price,sold}], refreshCost }
+    refreshFreeUsed: false,   // 이번 기한의 첫 무료 새로고침을 썼는가 (기한이 바뀌면 초기화)
+    shop: null,               // { stock:[{id,price,sold}] } — price 는 티켓 장수
     eyeUses: 0,
     voodooUses: 0,
     peek: null,               // 유리 눈으로 미리 굴려둔 다음 그리드
@@ -175,6 +177,7 @@ export class Game {
       id: o.id,
       spins: Math.max(1, o.spins + this.count('pocketwatch') + d.spinBonus),
       coins: Math.max(0, (o.coins + d.roundCoinBonus) * Math.pow(2, this.count('wristwatch'))),
+      tickets: o.tickets || 0,
       capCoins: this.capIncome(),
     }));
   }
@@ -186,6 +189,7 @@ export class Game {
     if (!opt) return false;
     s.spinsLeft = opt.spins;
     s.wallet += opt.coins + opt.capCoins;
+    if (opt.tickets) this.addTickets(opt.tickets, 'round');
     s.luckBase = Math.floor(this.luckRng() * (LUCK_BASE_MAX + 1));          // 기본 행운 0~2, 이 라운드 동안 유지
     s.charms.forEach(c => { if (c.id === 'redstone') c.used = false; });    // 빨간 반짝이 돌: 라운드당 1회
     s.eyeUses = this.count('eye');
@@ -194,9 +198,17 @@ export class Game {
     s.roundOver = false;
     s.lastResult = null;
     s.phase = 'spin';
-    this.log(`라운드 ${s.round}: 스핀 ${opt.spins}회, 코인 +${opt.coins + opt.capCoins}`, 'sys');
+    this.log(`라운드 ${s.round}: 스핀 ${opt.spins}회, 코인 +${opt.coins + opt.capCoins}` + (opt.tickets ? `, 티켓 +${opt.tickets}` : ''), 'sys');
     this.commit('roundStart', opt);
     return true;
+  }
+
+  // ── 티켓 ────────────────────────────────────────────────
+  /** 티켓 증감. source: 'round' | 'deadline' | 'buy' | 'refresh' (연출이 출처를 본다) */
+  addTickets(n, source = 'round') {
+    const s = this.state; const before = s.tickets;
+    s.tickets = Math.max(0, s.tickets + n);
+    this.emit('tickets', { delta: s.tickets - before, before, after: s.tickets, source });
   }
 
   // ── 행운 ────────────────────────────────────────────────
@@ -357,16 +369,10 @@ export class Game {
     if (s.deposited + s.wallet < s.debt) { this.failDeadline('short'); return; }
     s.phase = 'settle';
     s.settle = { timeLeft: SETTLE_SECONDS, whole: SETTLE_SECONDS };
-    s.shop = { stock: this.rollStock(), refreshCost: REFRESH_BASE };   // 정산 중에도 선반 이용 가능 (phase 는 그대로 settle)
+    s.shop = { stock: this.rollStock() };   // 정산 중에도 선반 이용 가능 (phase 는 그대로 settle)
     s.peek = null;
     this.log(`정산 단계: 남은 빚 ${owed}. ${SETTLE_SECONDS}초 안에 ATM에 입금해라.`, 'sys');
     this.commit('settleStart', { owed, wallet: s.wallet, seconds: SETTLE_SECONDS });
-  }
-
-  /** 지갑에서 cost 를 쓰면 빚을 갚을 수 없게 되는가? (정산 중 부적 구매·새로고침 경고용) */
-  settleRisk(cost) {
-    const s = this.state;
-    return s.phase === 'settle' && s.wallet - cost < this.owed();
   }
 
   /** 정산 시간 흐름. 시간이 다 되면 ATM 이 강제로 빼간다. 남은 시간(초)을 돌려준다. */
@@ -404,11 +410,12 @@ export class Game {
     this.advanceDeadline();
     s.settle = null; s.shop = null;
     s.phase = 'phone';
+    this.addTickets(TICKETS_PER_DEADLINE, 'deadline');          // 빚 완납 → 티켓 3장
     s.phoneOffers = null;
     this.commit('deadlinePassed', { deadline: s.deadline, via });
   }
 
-  /** 갚을 방법이 없다 → 초 토막이 있으면 한 번 생존(부적 파괴), 없으면 트랩도어 게임오버. reason: short | shop */
+  /** 갚을 방법이 없다 → 초 토막이 있으면 한 번 생존(부적 파괴), 없으면 트랩도어 게임오버. reason: short */
   failDeadline(reason = 'short') {
     const s = this.state;
     const wasSettle = s.phase === 'settle';
@@ -424,8 +431,7 @@ export class Game {
     }
     s.settle = null; s.shop = null;
     s.phase = 'gameover';
-    const why = { short: `입금 ${s.deposited} + 지갑 ${s.wallet} 으로는 남은 빚 ${Math.max(0, s.debt - s.deposited)} 을 갚을 수 없었다.`,
-      shop: '정산 중에 부적을 사서 빚을 갚을 수 없게 됐다.', refresh: '정산 중에 선반을 뒤적이다 빚을 갚을 수 없게 됐다.' }[reason];
+    const why = { short: `입금 ${s.deposited} + 지갑 ${s.wallet} 으로는 남은 빚 ${Math.max(0, s.debt - s.deposited)} 을 갚을 수 없었다.` }[reason];
     s.gameOverReason = `기한 ${s.deadline + 1}: 빚 ${s.debt} 중 ${s.deposited}만 갚았다. ${why || ''}`.trim();
     this.log(wasSettle ? '정산 중 갚을 돈이 모자라졌다. 바닥이 열렸다.' : '바닥이 열렸다.', 'bad');
     this.recordBest();
@@ -439,6 +445,7 @@ export class Game {
     s.debt = baseDebt(s.deadline);
     s.deposited = 0;
     s.round = 1;
+    s.refreshFreeUsed = false;                  // 기한마다 첫 새로고침 1회 무료
     for (const c of s.charms) if (c.id === 'cap') c.bonus = (c.bonus || 2) + 1;
   }
 
@@ -483,12 +490,18 @@ export class Game {
     return a;
   }
 
-  // ── 상점 ────────────────────────────────────────────────
-  priceOf(id) { return Math.ceil(CHARMS[id].price * this.state.mods.shopPriceMult); }
+  // ── 상점 (가격은 전부 티켓) ──────────────────────────────
+  priceOf(id) { return CHARMS[id].tickets + this.state.mods.charmPriceAdd; }
+  /** 가격(티켓 장수)별 확률(35/30/20/10/5%)로 등급을 뽑고, 그 등급에서 부적 하나. 같은 부적은 한 진열에 한 번만 */
   rollStock() {
-    const pool = CHARM_IDS.slice();
+    const pools = CHARMS_BY_TIER.map(l => l.slice());
     const stock = [];
-    for (let i = 0; i < SHOP_SLOTS && pool.length; i++) {
+    for (let i = 0; i < SHOP_SLOTS; i++) {
+      const tiers = pools.map((l, k) => (l.length ? k + 1 : 0)).filter(Boolean);
+      if (!tiers.length) break;
+      let r = this.rng() * tiers.reduce((a, t) => a + STOCK_TIER_WEIGHTS[t], 0), tier = tiers[tiers.length - 1];
+      for (const t of tiers) { r -= STOCK_TIER_WEIGHTS[t]; if (r < 0) { tier = t; break; } }
+      const pool = pools[tier - 1];
       const id = pool.splice(Math.floor(this.rng() * pool.length), 1)[0];
       stock.push({ id, price: this.priceOf(id), sold: false });
     }
@@ -496,40 +509,42 @@ export class Game {
   }
   openShop() {
     const s = this.state;
-    s.shop = { stock: this.rollStock(), refreshCost: REFRESH_BASE };
+    s.shop = { stock: this.rollStock() };
     s.phase = 'shop';
   }
-  refreshPrice() { return this.state.shop ? this.state.shop.refreshCost + this.state.mods.refreshBonus : 0; }
+  /** 새로고침 안내: kind 'first'(기한 첫 1회 무료) | 'key'(열쇠 무료권) | 'pay'(티켓), cost 는 지불할 티켓 */
+  refreshInfo() {
+    const s = this.state;
+    if (!s.refreshFreeUsed) return { kind: 'first', cost: 0, left: 1 };
+    if (s.freeRefresh > 0) return { kind: 'key', cost: 0, left: s.freeRefresh };
+    return { kind: 'pay', cost: REFRESH_TICKETS + s.mods.refreshBonus, left: 0 };
+  }
+  refreshPrice() { return this.refreshInfo().cost; }
   refreshShop() {
     const s = this.state;
     if (s.phase !== 'shop' && s.phase !== 'settle') return false;
-    if (s.freeRefresh > 0) {
-      s.freeRefresh--;
-      this.log('무료 새로고침권 사용.');
-    } else {
-      const cost = this.refreshPrice();
-      if (s.wallet < cost) return false;
-      s.wallet -= cost;
-      s.shop.refreshCost++;
-      this.log(`선반 새로고침 -${cost}`);
+    const info = this.refreshInfo();
+    if (info.kind === 'first') { s.refreshFreeUsed = true; this.log('이번 기한 첫 새로고침 (무료).'); }
+    else if (info.kind === 'key') { s.freeRefresh--; this.log('무료 새로고침권 사용.'); }
+    else {
+      if (s.tickets < info.cost) return false;
+      this.addTickets(-info.cost, 'refresh');
+      this.log(`선반 새로고침 -${info.cost}장`);
     }
     s.shop.stock = this.rollStock();
     this.commit('refresh');
-    if (s.phase === 'settle' && s.deposited + s.wallet < s.debt) this.failDeadline('refresh');   // 지갑이 빚 아래로 → 즉시 실패
     return true;
   }
   buy(index) {
     const s = this.state;
     if (s.phase !== 'shop' && s.phase !== 'settle') return false;
     const item = s.shop.stock[index];
-    if (!item || item.sold || s.wallet < item.price || s.charms.length >= MAX_CHARMS) return false;
-    s.wallet -= item.price;
+    if (!item || item.sold || s.tickets < item.price || s.charms.length >= MAX_CHARMS) return false;
+    this.addTickets(-item.price, 'buy');
     item.sold = true;
     this.addCharm(item.id);
-    this.log(`${CHARMS[item.id].name} 구입 -${item.price}`, 'good');
+    this.log(`${CHARMS[item.id].name} 구입 -${item.price}장`, 'good');
     this.commit('buy', item);
-    // 정산 중 구매로 지갑이 빚 아래로 줄면 그 즉시 "돈이 모자라는 경우"와 같이 처리
-    if (s.phase === 'settle' && s.deposited + s.wallet < s.debt) this.failDeadline('shop');
     return true;
   }
   leaveShop() {

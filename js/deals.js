@@ -13,8 +13,8 @@ export const DEALS = [
   },
   {
     id: 'spins',
-    gain: '스핀이 라운드마다 +1', cost: '상점 가격 +20%',
-    apply(g) { const m = g.state.mods; m.spinBonus += 1; m.shopPriceMult *= 1.2; },
+    gain: '스핀이 라운드마다 +1', cost: '부적 가격 +1장',
+    apply(g) { const m = g.state.mods; m.spinBonus += 1; m.charmPriceAdd += 1; },
   },
   {
     id: 'freecharm',
@@ -30,8 +30,8 @@ export const DEALS = [
   },
   {
     id: 'fruit',
-    gain: '체리·레몬 가치 +1', cost: '새로고침 비용 +2',
-    apply(g) { const m = g.state.mods; m.symbolBonus.cherry = (m.symbolBonus.cherry || 0) + 1; m.symbolBonus.lemon = (m.symbolBonus.lemon || 0) + 1; m.refreshBonus += 2; },
+    gain: '체리·레몬 가치 +1', cost: '새로고침 비용 +1장',
+    apply(g) { const m = g.state.mods; m.symbolBonus.cherry = (m.symbolBonus.cherry || 0) + 1; m.symbolBonus.lemon = (m.symbolBonus.lemon || 0) + 1; m.refreshBonus += 1; },
   },
   {
     id: 'lines',
@@ -45,8 +45,8 @@ export const DEALS = [
   },
   {
     id: 'shapes',
-    gain: '지그·재그 패턴 배수 +3', cost: '상점 가격 +15%',
-    apply(g) { const m = g.state.mods; m.vShapeBonus += 3; m.shopPriceMult *= 1.15; },
+    gain: '지그·재그 패턴 배수 +3', cost: '부적 가격 +1장',
+    apply(g) { const m = g.state.mods; m.vShapeBonus += 3; m.charmPriceAdd += 1; },
   },
   {
     id: 'bigjack',

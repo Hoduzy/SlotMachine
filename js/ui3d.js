@@ -17,7 +17,7 @@ import { PAPER_ROWS, PAPER_H } from './render/paytable.js';
 import { ParticleLayer } from './render/particles.js';
 import { setStageBypass } from './render/ps1.js';
 import { fmtNum } from './render/pixfont.js';
-import { coinify } from './coin.js';
+import { ticketify as coinify } from './ticket.js';        // '¢' 코인 / '¤' 티켓 아이콘으로 바꾸는 안전한 innerHTML
 import * as audio from './audio.js';
 import { Director } from './intro.js';
 import { EYE, VIEWS, VIEW_NAMES, VIEW_TURN, FILL } from './views.js';
@@ -62,6 +62,7 @@ export class UI3D {
     this.fountain = 0; this.beatT = null; this._fountainAcc = 0;
     this.stage = { level: 0, ratio: 0, done: false };
     this.flickRate = 1; this.tickAcc = 0; this.lastSettleSec = null; this._real = performance.now(); this._forced = null; this._refreshArm = 0;   // 정산 단계
+    this.tkShown = null;      // 티켓이 ATM 에서 날아오는 동안 HUD 에 보여 줄 값 (null 이면 실제 보유량)
     this.charmView = null; this.luckBusy = false; this.heat = 0; this.heatOn = false;      // 행운 연출: 스핀 직전 부적 목록 / 열기 왜곡
     this.zoomed = false; this.zoomK = 0; this.zoomPose = null;     // 지급표 확대 시점
     this.hover = null; this.press = null; this.outlineKey = ''; this.outlineN = 0;
@@ -87,7 +88,12 @@ export class UI3D {
     game.on('candleSaved', () => this.candleScene());
     game.on('gameover', () => this.gameOverScene());
     game.on('roundStart', o => this.say(`라운드 ${game.state.round}. 레버나 빨간 버튼으로 스핀.`));
-    game.on('buy', item => this.say(`${CHARMS[item.id].name}을(를) 샀다. -${item.price}¢`, 'good'));
+    game.on('buy', item => this.say(`${CHARMS[item.id].name}을(를) 샀다. -${item.price}¤`, 'good'));
+    game.on('tickets', d => {                                     // 티켓 증감: 기한 통과는 ATM 에서 출력 → 날아가서 HUD 에 합쳐진다 / 그 밖엔 바로 반영
+      if (d.source === 'deadline' && d.delta > 0) { this.tkShown = d.before; this.ticketPrint(d.delta); }
+      else if (d.delta > 0) { this.tkShown = null; this.tkBounce(true); audio.play('tkget'); }
+      else if (d.delta < 0) { this.tkShown = null; this.tkBounce(false); }
+    });
 
     this.clock = new THREE.Clock();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -285,14 +291,9 @@ export class UI3D {
     if (this.busy) return;
     if (s.phase !== 'shop' && s.phase !== 'settle') { this.say('선반은 라운드 사이에만 열린다.'); return; }
     if (what === 'refresh') {
-      // 정산 중 새로고침 비용 때문에 빚을 못 갚게 되면 한 번 더 탭해야 실행 (실수 방지)
-      if (s.phase === 'settle' && s.freeRefresh <= 0 && g.settleRisk(g.refreshPrice()) && performance.now() > this._refreshArm) {
-        this._refreshArm = performance.now() + 3000;
-        this.say(`⚠ 새로고침 ${g.refreshPrice()}¢를 쓰면 빚을 갚을 수 없게 된다! 그래도 하려면 3초 안에 다시 탭.`, 'bad');
-        return;
-      }
-      if (g.refreshShop()) this.say('선반을 뒤적였다. 새 물건이 나왔다.');
-      else this.say(`새로고침 ${g.refreshPrice()}¢ — 돈이 모자란다.`, 'bad');
+      const info = g.refreshInfo();
+      if (g.refreshShop()) this.say(info.kind === 'pay' ? `선반을 뒤적였다. -${info.cost}¤` : '선반을 뒤적였다. (무료)');
+      else { this.say(`새로고침 ${info.cost}¤ — 티켓이 모자란다.`, 'bad'); this.tkBounce(false); }
       return;
     }
     const i = +what;
@@ -328,13 +329,15 @@ export class UI3D {
     if (!c || c.kind !== 'shop') return;
     const item = s.shop && s.shop.stock[c.index];
     if (!item || item.sold) { this.closeCard(); return; }
-    if (s.wallet < item.price || s.charms.length >= 6) { this.flashPrice(); return; }     // 돈이 모자라면 가격이 빨갛게 깜빡이고 구매 불가
+    if (s.tickets < item.price || s.charms.length >= 6) { this.flashPrice(c.index); return; }     // 티켓이 모자라면 가격이 빨갛게 깜빡이고 구매 불가
     this.closeCard();
     g.buy(c.index);
   }
-  flashPrice() {
+  flashPrice(index) {
     const p = $('#card-price');
     p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash');
+    if (index != null) this.room.shelf.flashPoor(index);       // 선반의 가격표도 같이 깜빡
+    this.tkBounce(false);
     audio.play('click');
   }
   renderCard() {
@@ -351,17 +354,15 @@ export class UI3D {
     const acts = $('#card-actions'); acts.innerHTML = '';
     const note = $('#card-note'); note.textContent = ''; note.className = '';
     if (item) {
-      const afford = s.wallet >= item.price, full = s.charms.length >= 6;
-      price.innerHTML = coinify(`${item.price}¢`);
+      const afford = s.tickets >= item.price, full = s.charms.length >= 6;
+      price.innerHTML = coinify(`${item.price}¤`);
       price.className = afford ? '' : 'poor';
-      const risk = g.settleRisk(item.price);
-      const buy = el('button', 'cbtn buy', risk ? 'BUY ⚠' : 'BUY');
+      const buy = el('button', 'cbtn buy', 'BUY');
       buy.disabled = !afford || full;
       buy.onclick = () => this.buyFromCard();
       acts.appendChild(buy);
-      if (!afford) note.innerHTML = coinify(`지갑 ${s.wallet}¢ — 돈이 모자란다`);
+      if (!afford) note.innerHTML = coinify(`보유 티켓 ${s.tickets}¤ — 티켓이 모자란다`);
       else if (full) note.textContent = '부적 자리가 꽉 찼다 (머신 아래 부적 칸에서 버릴 수 있다)';
-      else if (risk) { note.innerHTML = coinify(`⚠ 사면 지갑 ${s.wallet - item.price}¢ < 남은 빚 ${g.owed()}¢ — 즉시 게임오버` + (g.count('candle') ? ' (초 토막이 한 번 막아 준다)' : '')); note.className = 'bad'; }
       else if (g.count(item.id)) note.textContent = `이미 ${g.count(item.id)}개 보유 — 효과가 중첩된다`;
     } else {
       price.textContent = '보유 중'; price.className = 'own';
@@ -830,9 +831,42 @@ export class UI3D {
     const wallet = this.display ? this.display.wallet : s.wallet;
     $('#hud-info').innerHTML = `기한 ${s.deadline + 1} · 라운드 ${Math.min(s.round, 3)}/3 · 빚 ${fmtNum(Math.max(0, s.debt - s.deposited))}<span class="coin"></span>`;
     this.setMoney(wallet);
+    $('#hm-tk-n').textContent = this.tkShown != null ? this.tkShown : s.tickets;
     const n = $('#hm-spins-n');
     if (n.textContent !== String(s.spinsLeft)) n.textContent = s.spinsLeft;      // 슬롯머신 LED 와 항상 같은 값(둘 다 state.spinsLeft)
     n.classList.toggle('low', s.spinsLeft <= 1 && (s.phase === 'spin' || s.phase === 'choose'));
+  }
+  /** 티켓 아이콘: 얻으면 튕기며 반짝, 쓰거나 모자라면 잠깐 빨갛게 깜빡 */
+  tkBounce(up) {
+    const w = $('#hm-tickets'); w.classList.remove('up', 'down'); void w.offsetWidth; w.classList.add(up ? 'up' : 'down');
+  }
+  /** 기한 통과: ATM 슬롯에서 티켓이 한 장씩 "틱" 나오고, 모두 나오면 하나씩 왼쪽 위 숫자로 날아간다 */
+  ticketPrint(n) {
+    let left = n, got = 0;
+    const done = () => { this.tkShown = null; this.updateHud(); };
+    this.room.atm.printTickets(n, {
+      onTick: i => audio.play('tik', { step: i }),
+      onFly: (i, world) => {
+        let [x, y] = this.worldToScreen(world);
+        const W = window.innerWidth, H = window.innerHeight;
+        if (!(x > 0 && x < W && y > 0 && y < H)) { x = W * 0.5; y = H * 0.72; }          // ATM 이 시야 밖이면 화면 아래 가운데에서
+        const tgt = $('#hm-tk').getBoundingClientRect();
+        const f = document.createElement('div'); f.className = 'flytk';
+        f.style.left = x + 'px'; f.style.top = y + 'px';
+        document.body.appendChild(f);
+        const dx = tgt.left + tgt.width / 2 - x, dy = tgt.top + tgt.height / 2 - y;
+        const a = f.animate([
+          { transform: 'translate(-50%,-50%) scale(1)', offset: 0 },
+          { transform: `translate(calc(-50% + ${dx * 0.25}px), calc(-50% - 60px)) scale(1.2) rotate(-8deg)`, offset: 0.3 },
+          { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, offset: 1 },
+        ], { duration: 650, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
+        a.onfinish = () => {
+          f.remove(); got++; this.tkShown = (this.tkShown != null ? this.tkShown : this.game.state.tickets - left) + 1;
+          audio.play('tkget', { step: got - 1 }); this.tkBounce(true); this.updateHud();
+          if (--left <= 0) done();
+        };
+      },
+    });
   }
   setMoney(v) {
     if (this.moneyTarget === undefined) { this.moneyShown = v; this.moneyTarget = v; $('#hm-num').textContent = fmtNum(v); return; }

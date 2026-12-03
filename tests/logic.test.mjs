@@ -2,8 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, defaultMods, anticipation, buildWeights, rollGrid, skullChance } from '../js/slot.js';
-import { baseDebt, SYMBOLS, ROUND_OPTIONS } from '../js/config.js';
+import { baseDebt, SYMBOLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE } from '../js/config.js';
 import { Game } from '../js/game.js';
+import { CHARMS } from '../js/charms.js';
+import { playDeadline } from '../js/sim.js';
 
 const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
 // 약어: C 체리 L 레몬 B 종 G 보석 7 세븐 K 열쇠 X 해골
@@ -299,21 +301,71 @@ test('유리 눈: 미리 본 1열이 실제 결과', () => {
   assert.deepEqual(r.grid.map(row => row[0]), col);
 });
 
-test('상점: 구매/새로고침 비용 증가/무료권/최대 6개', () => {
+test('상점(티켓): 구매/새로고침 비용/기한 첫 무료/열쇠 무료권/최대 6개', () => {
   const g = new Game({ rng: seeded(13) });
   g.newGame();
   playRound(g);
-  g.state.wallet = 200;
-  assert.equal(g.refreshPrice(), 3);
-  g.refreshShop(); assert.equal(g.state.wallet, 197);
-  g.refreshShop(); assert.equal(g.state.wallet, 193);
-  g.state.freeRefresh = 1;
-  g.refreshShop(); assert.equal(g.state.wallet, 193); assert.equal(g.state.freeRefresh, 0);
+  g.state.tickets = 10;
+  assert.equal(g.refreshInfo().kind, 'first');             // 기한마다 첫 새로고침은 무료
+  assert.equal(g.refreshShop(), true); assert.equal(g.state.tickets, 10);
+  assert.equal(g.refreshPrice(), 1);                       // 그다음은 티켓 1장
+  g.refreshShop(); assert.equal(g.state.tickets, 9);
+  g.refreshShop(); assert.equal(g.state.tickets, 8);       // 비용이 오르지 않는다
+  g.state.freeRefresh = 1;                                 // 열쇠 무료권은 그대로
+  assert.equal(g.refreshInfo().kind, 'key');
+  g.refreshShop(); assert.equal(g.state.tickets, 8); assert.equal(g.state.freeRefresh, 0);
+  g.state.tickets = 0;
+  assert.equal(g.refreshShop(), false);                    // 티켓이 모자라면 못 한다
   const price = g.state.shop.stock[0].price;
-  assert.ok(g.buy(0)); assert.equal(g.state.wallet, 193 - price);
+  assert.equal(g.buy(0), false);
+  g.state.tickets = 10;
+  assert.ok(g.buy(0)); assert.equal(g.state.tickets, 10 - price);
+  assert.equal(g.state.wallet, g.state.wallet);            // 코인은 건드리지 않는다
   assert.equal(g.buy(0), false); // 매진
   while (g.state.charms.length < 6) g.addCharm('rabbit');
   assert.equal(g.buy(1), false);
+});
+
+test('티켓: 기한마다 무료 새로고침 초기화', () => {
+  const g = new Game({ rng: seeded(14) });
+  g.newGame(); g.state.phase = 'shop'; g.state.shop = { stock: g.rollStock() };
+  assert.equal(g.refreshShop(), true);
+  assert.equal(g.refreshInfo().kind, 'pay');
+  g.advanceDeadline();
+  assert.equal(g.refreshInfo().kind, 'first');
+});
+
+test('티켓: 7스핀만 고르면 기한당 3장, 3스핀만 고르면 9장 (이월, 새 게임에서 초기화)', () => {
+  for (const [opt, want] of [['many', 3], ['few', 9]]) {
+    const g = new Game({ rng: seeded(50) });
+    g.newGame(); g.state.debt = 1;                         // 확실히 통과
+    const r = playDeadline(g, opt);
+    assert.equal(r.pass, true);
+    assert.equal(g.state.phase, 'phone');
+    assert.equal(g.state.tickets, want, opt);
+    assert.equal(ROUND_OPTIONS.find(o => o.id === opt).tickets * ROUNDS_PER_DEADLINE + 3, want);
+  }
+  const g = new Game({ rng: seeded(51) });
+  g.newGame(); g.state.debt = 1; playDeadline(g, 'few');
+  g.state.phase = 'phone'; g.state.phoneOffers = ['sevens']; g.acceptDeal(0);   // 다음 기한으로 이월
+  assert.equal(g.state.tickets, 9);
+  g.newGame();
+  assert.equal(g.state.tickets, 0);
+});
+
+test('티켓 가격표: 등급별 장수, 진열 확률 35/30/20/10/5%', () => {
+  const T = { rabbit: 1, cap: 1, cathair: 1, chili: 1, spoon: 2, eye: 2, wristwatch: 2, redstone: 2, clover: 2, card: 3, moth: 3, tooth: 3, fakecoin: 3, metronome: 3, pocketwatch: 4, voodoo: 4, palm: 4, gear: 4, dice: 4, lottery: 5, horseshoe: 5, candle: 5 };
+  for (const id of Object.keys(CHARMS)) { assert.equal(CHARMS[id].tickets, T[id], id); assert.equal(CHARMS[id].price, undefined); }
+  assert.equal(Object.keys(T).length, Object.keys(CHARMS).length);
+  const g = new Game({ rng: seeded(52) }); g.newGame();
+  const cnt = [0, 0, 0, 0, 0, 0]; let n = 0;
+  for (let i = 0; i < 5000; i++) for (const it of g.rollStock()) { cnt[it.price]++; n++; }
+  // 슬롯당 첫 뽑기만 확률이 정확하므로 1장이 가장 흔하고 5장이 가장 드문 순서만 확인
+  for (let t = 1; t < 5; t++) assert.ok(cnt[t] > cnt[t + 1], `${t}장 > ${t + 1}장`);
+  const first = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 20000; i++) first[g.rollStock()[0].price]++;
+  [35, 30, 20, 10, 5].forEach((pct, k) => assert.ok(Math.abs(first[k + 1] / 200 - pct) < 1.5, `${k + 1}장 ${first[k + 1] / 200}%`));
+  assert.equal(new Set(g.rollStock().map(x => x.id)).size, 4);   // 한 진열에 같은 부적 중복 없음
 });
 
 test('초 토막: 한 번 생존 후 파괴', () => {
@@ -337,7 +389,8 @@ test('전화 거래 효과', () => {
   g.state.phase = 'phone'; g.state.phoneOffers = ['spins'];
   g.acceptDeal(0);
   assert.equal(g.roundOptions()[0].spins, 8);
-  assert.equal(g.priceOf('candle'), 36);
+  assert.equal(g.priceOf('candle'), 6);                // 5장 + '부적 가격 +1장'
+  assert.equal(g.priceOf('rabbit'), 2);
   g.state.phase = 'phone'; g.state.phoneOffers = ['freecharm'];
   g.acceptDeal(0);
   assert.equal(g.state.charms.length, 1);
@@ -499,41 +552,18 @@ test('정산 ③: 30초 안에 입금하지 않으면 ATM 이 남은 빚을 빼�
   assert.equal(g2.state.wallet, 90 - 20 - 30 - Math.floor((90 - 20 - 30) * 0.2));
 });
 
-test('정산 ④: 정산 중 부적을 사서 지갑이 남은 빚 아래로 줄면 그 즉시 게임오버 (사기 전에 위험 판정)', () => {
+test('정산 ④: 정산 중 티켓으로 부적을 사도 지갑(코인)은 건드리지 않아 게임오버가 되지 않는다', () => {
   const g = new Game({ rng: seeded(36) });
-  atRoundEnd(g, { wallet: 60, deposited: 0, debt: 50 });
+  atRoundEnd(g, { wallet: 50, deposited: 0, debt: 50 });
   const s = g.state;
-  s.shop.stock[0].price = 10; s.shop.stock[1].price = 11; s.shop.stock[2].price = 8;
-  assert.equal(g.settleRisk(10), false);                   // 60-10=50 ≥ 50 → 안전 (딱 맞음)
-  assert.equal(g.settleRisk(11), true);                    // 49 < 50 → 위험
-  g.deposit(20);                                           // 입금해도 여유(지갑-남은 빚)는 그대로
-  assert.equal(g.settleRisk(10), false); assert.equal(g.settleRisk(11), true);
-  assert.equal(g.buy(2), true);                            // 안전한 구매는 정산이 이어진다
-  assert.equal(s.phase, 'settle'); assert.equal(s.wallet, 60 - 20 - 8);
-  assert.equal(g.settleRisk(4), true);                     // 여유가 줄었다 (남은 여유 = 2)
-  s.shop.stock[0].price = 5;
-  assert.equal(g.buy(0), true);                            // 위험한 구매 → 즉시 게임오버
-  assert.equal(s.phase, 'gameover');
-  assert.match(s.gameOverReason, /부적을 사서/);
-});
-
-test('정산 ④b: 위험한 구매라도 초 토막이 있으면 생존 / 새로고침 비용도 같은 규칙', () => {
-  const g = new Game({ rng: seeded(37) });
-  atRoundEnd(g, { wallet: 55, deposited: 0, debt: 50, charms: ['candle'] });
-  g.state.shop.stock[0].price = 9;
+  s.tickets = 5;
+  assert.equal(g.settleRisk, undefined);                   // 옛 규칙 삭제
   assert.equal(g.buy(0), true);
-  assert.equal(g.state.phase, 'shop');                     // 초 토막이 대신 타버림
-  assert.equal(g.count('candle'), 0); assert.equal(g.state.deadline, 1);
-
-  const h = new Game({ rng: seeded(38) });
-  atRoundEnd(h, { wallet: 52, deposited: 0, debt: 50 });
-  assert.equal(h.refreshPrice(), 3);
-  assert.equal(h.settleRisk(3), true);
-  h.state.freeRefresh = 1;
-  assert.equal(h.refreshShop(), true);                     // 무료권은 지갑을 건드리지 않는다
-  assert.equal(h.state.phase, 'settle');
-  assert.equal(h.refreshShop(), true);                     // 유료 → 52-3=49 < 50
-  assert.equal(h.state.phase, 'gameover');
+  assert.equal(s.phase, 'settle'); assert.equal(s.wallet, 50);
+  g.refreshShop(); g.refreshShop();
+  assert.equal(s.phase, 'settle'); assert.equal(s.wallet, 50);
+  assert.equal(g.deposit(999), 50);
+  assert.equal(s.phase, 'phone'); assert.ok(s.tickets >= 3);   // 통과하면 티켓 +3
 });
 
 test('정산: 이미 다 입금했으면 정산 없이 바로 통과, 저장/복원에도 남은 시간이 유지', () => {

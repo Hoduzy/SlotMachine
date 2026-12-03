@@ -393,8 +393,14 @@ export class ReelScreen {
       const bx = 6, by = 5 + i * 48, bw = 156, bh = 46;
       frameRect(x, bx, by, bw, bh, 2, blink ? CARD_FRAME_HI : CARD_FRAME);
       drawText(x, `${o.spins} SPINS`, SCREEN_W / 2, by + 3, fitScale(`${o.spins} SPINS`, bw - 12, 3, 2), CARD_CREAM, 'center');
-      const coins = `+${o.coins + o.capCoins}¢`;
-      drawText(x, coins, SCREEN_W / 2, by + 24, fitScale(coins, bw - 12, 3, 2), CARD_ORANGE, 'center');
+      // 둘째 줄: "+코인¢" 와 (있으면) "+티켓¤" 를 나란히 — 아이콘은 화면 텍스처라 팔레트 제외
+      const coins = `+${o.coins + o.capCoins}¢`, tk = o.tickets ? `+${o.tickets}¤` : null;
+      const sc = tk ? fitScale(coins + '  ' + tk, bw - 10, 2, 1) : fitScale(coins, bw - 12, 3, 2);
+      const wc = textWidth(coins, sc), wt = tk ? textWidth(tk, sc) : 0, gap = tk ? 10 : 0;
+      let px = Math.round(SCREEN_W / 2 - (wc + gap + wt) / 2);
+      const ty = by + (tk ? 28 : 24);
+      drawText(x, coins, px, ty, sc, CARD_ORANGE);
+      if (tk) drawText(x, tk, px + wc + gap, ty, sc, '#8ae070');
     });
   }
 }

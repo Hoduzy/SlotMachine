@@ -61,6 +61,8 @@ const SYNTH = {
   buzz:    () => { tone(118, { dur: 0.14, type: 'sawtooth', vol: 0.12 }); tone(236, { dur: 0.06, type: 'square', vol: 0.06, delay: 0.02 }); noiseBurst(0.04, 3000, 0.15); },   // 형광등 지직
   zzit:    () => { tone(90, { dur: 0.22, type: 'sawtooth', vol: 0.16, slide: 1.8 }); tone(1400, { dur: 0.05, type: 'square', vol: 0.09, delay: 0.03 }); tone(900, { dur: 0.05, type: 'square', vol: 0.08, delay: 0.09 }); noiseBurst(0.18, 4200, 0.28); },   // 지직 (자발적 행운)
   luckup:  ({ step = 0 }) => { const f = 880 * Math.pow(2, step * 2 / 12); tone(f, { dur: 0.07, type: 'square', vol: 0.07 }); tone(f * 2, { dur: 0.08, type: 'triangle', vol: 0.06, delay: 0.05 }); },
+  tik:     ({ step = 0 }) => { noiseBurst(0.035, 2200, 0.35); tone(1500 + step * 120, { dur: 0.03, type: 'square', vol: 0.1 }); tone(300, { dur: 0.05, type: 'square', vol: 0.12, delay: 0.015 }); },   // 티켓 한 장 "틱"
+  tkget:   ({ step = 0 }) => { const f = 1040 * Math.pow(2, step * 3 / 12); tone(f, { dur: 0.07, type: 'square', vol: 0.08 }); tone(f * 1.5, { dur: 0.1, type: 'triangle', vol: 0.07, delay: 0.05 }); },   // 티켓이 지갑 숫자에 도착
   click:   () => { noiseBurst(0.03, 2500, 0.3); tone(900, { dur: 0.02, type: 'square', vol: 0.08 }); },
   boot:    ({ step = 0 }) => { const f = 660 * Math.pow(2, step * 4 / 12); tone(f, { dur: 0.09, type: 'square', vol: 0.12 }); tone(f * 1.5, { dur: 0.12, type: 'square', vol: 0.1, delay: 0.09 }); },
   clank:   () => { noiseBurst(0.25, 700, 0.6); tone(90, { dur: 0.3, type: 'square', vol: 0.25, slide: 0.6 }); tone(180, { dur: 0.15, type: 'square', vol: 0.15, delay: 0.05 }); },   // 해치 덜컥

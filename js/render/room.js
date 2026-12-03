@@ -9,6 +9,7 @@ import { CHARMS } from '../charms.js';
 import { baseDebt } from '../config.js';
 import { getCharmIcon, ICON_SIZE } from '../icons.js';
 import { mat, screenMat, FLAG_CAP } from './ps1.js';
+import { getTicketStill, onTicketChange, TICKET_W, TICKET_H } from '../ticket.js';
 import { makeDisplay } from './display.js';
 import { drawText, frameRect, textWidth } from './pixfont.js';
 import { getTexture, canvasTexture } from './textures.js';
@@ -192,8 +193,22 @@ function buildATM(scene) {
   glow.position.set(0, 1.35, 0.6);
   g.add(glow);
 
+  // 티켓 출력: 아래 슬롯에서 한 장씩 "틱" 하고 밀려 나온다 (일정 간격) → 모두 나오면 하나씩 떠나간다(화면 쪽에서 왼쪽 위 숫자로 날려 보냄)
+  const tkTex = canvasTexture(getTicketStill()); onTicketChange(() => { tkTex.needsUpdate = true; });
+  const tkMat = screenMat(tkTex, { cut: true });
+  const prints = []; let printCb = null, printT = 0, printN = 0, flyBase = 0;
   return {
     group: g, targets, keys,
+    /** n 장 출력. cb.onTick(i) 장마다 / cb.onFly(i, worldPos) 떠나보낼 때 */
+    printTickets(n, cb) {
+      this.clearPrints(); printCb = cb; printT = 0; printN = n; flyBase = (n - 1) * 0.55 + 0.3 + 0.45;
+      for (let i = 0; i < n; i++) {
+        const geo = new THREE.PlaneGeometry(0.2, 0.2 * TICKET_H / TICKET_W); geo.translate(0, -0.2 * TICKET_H / TICKET_W / 2, 0);   // 윗변이 슬롯
+        const m = new THREE.Mesh(geo, tkMat); m.position.set((i - (n - 1) / 2) * 0.05, 0.715 - i * 0.004, 0.378 + i * 0.002); m.rotation.z = (i - (n - 1) / 2) * 0.05; m.userData.bx = m.position.x; m.scale.y = 0.001; m.visible = false; g.add(m);
+        prints.push({ m, started: false, flown: false });
+      }
+    },
+    clearPrints() { prints.forEach(p => g.remove(p.m)); prints.length = 0; printCb = null; },
     draw(remain, deposited, debt, roundsLeft) {
       const { bg, fg } = scr;
       scr.clear(LED_BG);
@@ -213,6 +228,16 @@ function buildATM(scene) {
     press(action) { pressed = keys.find(k => k.userData.action === action); pressT = 0.15; },
     update(dt) {
       t += dt;
+      if (prints.length) {
+        printT += dt;
+        prints.forEach((p, i) => {
+          const k = printT - i * 0.55;
+          if (k >= 0 && !p.started) { p.started = true; p.m.visible = true; printCb && printCb.onTick && printCb.onTick(i); }
+          if (p.started && !p.flown) { p.m.scale.y = Math.max(0.001, Math.min(1, k / 0.28)); p.m.position.y = 0.715 - i * 0.004 - Math.max(0, k - 0.28) * 0.01; }
+          if (!p.flown && printT >= flyBase + i * 0.16) { p.flown = true; const w = p.m.getWorldPosition(new THREE.Vector3()); w.y -= 0.03; p.m.visible = false; printCb && printCb.onFly && printCb.onFly(i, w); }
+        });
+        if (prints.every(p => p.flown)) this.clearPrints();
+      }
       const ph = enabled ? Math.floor(t * 1.5) % 2 : 0;
       if (ph !== phase) { phase = ph; drawKeys(); }
       if (blinkT > 0) { blinkT -= dt; scr.meshes[1].visible = power && (blinkT <= 0 || Math.floor(t * 4) % 2 === 0); }
@@ -256,11 +281,6 @@ function buildShelf(scene) {
   };
 
   // 진열 부적 4개: 아이콘(일반 조명 받는 평면) + 가격표
-  // 정산 중 "사면 빚을 갚을 수 없게 되는" 부적 위에 띄우는 빨간 경고 표지 (후처리 제외로 쨍하게)
-  const [wc, wx] = textCanvas(24, 24);
-  for (let y = 2; y < 22; y++) { const hw = 1 + Math.floor((y - 2) * 0.55); wx.fillStyle = '#ff2a1a'; wx.fillRect(12 - hw, y, hw * 2, 1); }
-  drawText(wx, '!', 12, 9, 2, '#1a0604', 'center');
-  const warnTex = canvasTexture(wc);
   const items = [];
   for (let i = 0; i < 4; i++) {
     const ix = -0.45 + i * 0.3;
@@ -271,9 +291,7 @@ function buildShelf(scene) {
     const stand = mesh(B(0.2, 0.01, 0.16), mat({ color: 0x2a2620 }), ix, 1.14, 0.02, g);
     icon.userData.action = tag.mesh.userData.action = stand.userData.action = 'shop:' + i;
     targets.push(icon, tag.mesh);
-    const warn = mesh(new THREE.PlaneGeometry(0.11, 0.11), screenMat(warnTex, { cut: true }), ix, 1.48, 0.05, g);
-    warn.visible = false;
-    items.push({ icon, tex, c, tag, warn, baseY: 1.25 });
+    items.push({ icon, tex, c, tag, baseY: 1.25, poorT: 0, redraw: null });
   }
 
   // 포스트잇 (기둥에 붙은 낙서)
@@ -308,7 +326,10 @@ function buildShelf(scene) {
   let t = 0;
   return {
     group: g, targets, items,
+    /** 티켓이 모자라 못 사는 부적: 그 칸의 가격이 잠깐 빨갛게 깜빡 */
+    flashPoor(i) { const it = items[i]; if (it) { it.poorT = 0.6; it.redraw = () => this.render(this._st, this._g); } },
     render(state, game) {
+      this._st = state; this._g = game;
       const settle = state.phase === 'settle';
       const open = (state.phase === 'shop' || settle) && state.shop;     // 정산 중에도 선반 이용 가능
       closed.mesh.visible = !open;
@@ -320,25 +341,26 @@ function buildShelf(scene) {
         it.tex.needsUpdate = true;
         it.icon.visible = !!(s && !s.sold);
         it.tag.mesh.visible = !!s;
-        const risky = !!(s && !s.sold && settle && game.settleRisk(s.price));   // 사면 빚을 못 갚게 됨 → 빨간 경고
-        it.warn.visible = risky;
         if (s) {
           const t2 = it.tag;
           t2.ctx.fillStyle = '#241a10'; t2.ctx.fillRect(0, 0, 64, 24);
           frameRect(t2.ctx, 0, 0, 64, 24, 1, '#4a3820');
           t2.fg.clearRect(0, 0, 64, 24);
-          const afford = state.wallet >= s.price;
-          drawText(t2.fg, s.sold ? 'SOLD' : `${s.price}¢`, 32, 5, 2, s.sold ? '#e02a1c' : risky ? '#ff5a3a' : afford ? '#e8d8b0' : '#e0452a', 'center');   // 숫자 + 코인 아이콘 (팔레트 제외)
+          const afford = state.tickets >= s.price;
+          const flash = !s.sold && !afford && it.poorT > 0 && Math.floor(it.poorT * 10) % 2 === 0;    // 티켓이 모자란 부적을 탭하면 가격이 빨갛게 깜빡임
+          drawText(t2.fg, s.sold ? 'SOLD' : `${s.price}¤`, 32, 5, 2, s.sold ? '#e02a1c' : flash ? '#ff2a1a' : afford ? '#e8d8b0' : '#c04830', 'center');   // 숫자 + 티켓 아이콘 (팔레트 제외)
           t2.ftex.needsUpdate = true;
           t2.tex.needsUpdate = true;
         }
       });
-      if (open) writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', `${game.refreshPrice()}¢`], settle && state.freeRefresh <= 0 && game.settleRisk(game.refreshPrice()) ? '#b03020' : '#9a8a3c');
-      else writeNote(refreshNote, state.freeRefresh > 0 ? ['FREE', `x${state.freeRefresh}`] : ['ROLL', '--'], '#7a6c30');
+      const ri = game.refreshInfo();
+      const rl = ri.kind === 'pay' ? ['ROLL', `${ri.cost}¤`] : ri.kind === 'key' ? ['FREE', `x${ri.left}`] : ['ROLL', 'FREE'];     // 기한 첫 1회 무료 → "FREE"
+      if (open) writeNote(refreshNote, rl, ri.kind === 'pay' && state.tickets < ri.cost ? '#a04a30' : '#9a8a3c');
+      else writeNote(refreshNote, ri.kind === 'pay' ? ['ROLL', '--'] : rl, '#7a6c30');
     },
     update(dt) {
       t += dt;
-      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.004; it.warn.position.y = 1.48 + Math.sin(t * 6) * 0.004; });
+      items.forEach((it, i) => { it.icon.position.y = it.baseY + Math.sin(t * 2 + i) * 0.004; if (it.poorT > 0) { it.poorT -= dt; it.redraw && it.redraw(); } });
     },
   };
 }

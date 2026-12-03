@@ -91,6 +91,7 @@ export class UI2D {
     // 슬롯머신 LED
     $('#led-spins').textContent = pad(s.spinsLeft, 2);
     $('#led-coins').textContent = pad(wallet, 5);
+    $('#tickets-readout').textContent = String(s.tickets);
     if (!this.busy) $('#luck-readout').textContent = `LUCK ${g.confirmedLuck()}`;      // 레버 전: 확정 행운(기본 + 상시 부적)
 
     // 버튼 / 라운드 선택
@@ -139,7 +140,7 @@ export class UI2D {
     for (const o of g.roundOptions()) {
       const b = el('button', 'btn big');
       const cap = o.capCoins ? ` (+병뚜껑 ${o.capCoins})` : '';
-      b.innerHTML = `<b>스핀 ${o.spins}회</b><br>코인 +${o.coins}${cap}`;
+      b.innerHTML = `<b>스핀 ${o.spins}회</b><br>코인 +${o.coins}${cap}` + (o.tickets ? `<br>티켓 +${o.tickets}장` : '');
       b.addEventListener('click', e => { e.preventDefault(); if (!this.busy) g.chooseRound(o.id); });
       box.appendChild(b);
     }
@@ -162,8 +163,8 @@ export class UI2D {
         info.appendChild(el('b', null, c.name));
         info.appendChild(el('small', null, c.desc));
         card.appendChild(info);
-        const btn = el('button', 'btn', item.sold ? '팔림' : `${item.price}¢`);
-        btn.disabled = item.sold || s.wallet < item.price || s.charms.length >= MAX_CHARMS || this.busy;
+        const btn = el('button', 'btn', item.sold ? '팔림' : `${item.price}장`);
+        btn.disabled = item.sold || s.tickets < item.price || s.charms.length >= MAX_CHARMS || this.busy;
         btn.addEventListener('click', e => { e.preventDefault(); g.buy(i); });
         card.appendChild(btn);
         list.appendChild(card);
@@ -172,8 +173,9 @@ export class UI2D {
     const rb = $('#btn-refresh');
     rb.hidden = !open; $('#btn-leave').hidden = s.phase !== 'shop';
     if (open) {
-      rb.textContent = s.freeRefresh > 0 ? `새로고침 (무료권 ${s.freeRefresh})` : `새로고침 ${g.refreshPrice()}¢`;
-      rb.disabled = s.freeRefresh <= 0 && s.wallet < g.refreshPrice();
+      const ri = g.refreshInfo();
+      rb.textContent = ri.kind === 'first' ? '새로고침 (이번 기한 첫 1회 무료)' : ri.kind === 'key' ? `새로고침 (무료권 ${ri.left})` : `새로고침 ${ri.cost}장`;
+      rb.disabled = ri.kind === 'pay' && s.tickets < ri.cost;
     }
     $('#free-refresh').textContent = s.freeRefresh ? `무료 새로고침권 ${s.freeRefresh}` : '';
   }
@@ -216,7 +218,7 @@ export class UI2D {
     $('#rules').innerHTML = `
       <table><tr><th>심볼</th><th>가치</th><th>가중치</th><th>확률</th></tr>${rows}</table>
       <p>${patternSummary(m)}</p>
-      <p>전체 배수 ×${+m.globalMult.toFixed(3)} · 해골당 +${m.toothPerSkull} · 상점 가격 ×${+s.mods.shopPriceMult.toFixed(2)}</p>
+      <p>전체 배수 ×${+m.globalMult.toFixed(3)} · 해골당 +${m.toothPerSkull} · 부적 가격 +${s.mods.charmPriceAdd}장</p>
       ${deals ? `<p>받아들인 거래:</p><ul>${deals}</ul>` : ''}`;
   }
 
