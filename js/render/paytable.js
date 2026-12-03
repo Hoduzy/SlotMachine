@@ -24,7 +24,7 @@ function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (
 // ── 종이 질감 (배경 레이어) ──────────────────────────────────
 function makePaperCanvas() {
   const c = document.createElement('canvas'); c.width = CW; c.height = CH;
-  const x = c.getContext('2d');
+  const x = c.getContext('2d', { willReadFrequently: true });
   const r = rng(77);
   const base = [176, 160, 114];                               // 누렇게 바랜 종이
   x.fillStyle = `rgb(${base})`; x.fillRect(0, 0, CW, CH);
@@ -58,7 +58,9 @@ function makePaperCanvas() {
 function halftone(src, color) {
   const out = document.createElement('canvas'); out.width = out.height = 16;
   const o = out.getContext('2d'); o.fillStyle = color;
-  const d = src.getContext('2d').getImageData(0, 0, 32, 32).data;
+  const rb = document.createElement('canvas'); rb.width = rb.height = 32;
+  const rx = rb.getContext('2d', { willReadFrequently: true }); rx.drawImage(src, 0, 0);
+  const d = rx.getImageData(0, 0, 32, 32).data;
   for (let by = 0; by < 16; by++) for (let bx = 0; bx < 16; bx++) {
     let a = 0, l = 0, dark = 0;
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
@@ -77,7 +79,7 @@ function halftone(src, color) {
 function drawPixelKorean(ctx, text, x, y, size, color) {
   const t = document.createElement('canvas');
   const font = `bold ${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`;
-  const tc = t.getContext('2d');
+  const tc = t.getContext('2d', { willReadFrequently: true });
   tc.font = font;
   const w = Math.ceil(tc.measureText(text).width) + 2;
   t.width = w; t.height = size + 4;
@@ -198,7 +200,7 @@ export function buildPaytable(scene, pos = new THREE.Vector3(-0.8, 1.45, -1.5)) 
   const paper = makePaperCanvas();
   const paperTex = canvasTexture(paper);
   const inkCanvas = document.createElement('canvas'); inkCanvas.width = CW; inkCanvas.height = CH;
-  const ictx = inkCanvas.getContext('2d'); ictx.imageSmoothingEnabled = false;
+  const ictx = inkCanvas.getContext('2d', { willReadFrequently: true }); ictx.imageSmoothingEnabled = false;
   const inkTex = canvasTexture(inkCanvas);
 
   // 종이: 조명을 받되 약한 자체 발광으로 방 안에서 읽히게

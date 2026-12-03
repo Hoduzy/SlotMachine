@@ -362,8 +362,8 @@ export class ReelScreen {
     drawTextOutlined(x, 'ROCK', SCREEN_W / 2, 12, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
     drawTextOutlined(x, 'BOTTOM', SCREEN_W / 2, 46, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
     const k = 0.5 + 0.5 * Math.sin(this.t * 2.2);              // 천천히 깜빡임 (밝음 ↔ 어두움)
-    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 80, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
-    if (this.bestText) drawText(x, this.bestText, SCREEN_W / 2, 92, 1, '#a8641c', 'center');
+    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 74, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
+    if (this.bestText) drawText(x, this.bestText, SCREEN_W / 2, 86, 1, '#a8641c', 'center');
   }
 
   /** 그리드를 감싸는 굵은 주황 테두리 */

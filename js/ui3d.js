@@ -852,7 +852,8 @@ export class UI3D {
     this.anim = { t: 0, dur: 2.4, from: { yaw: 0, pitch: this.pitch }, to: { yaw: 0, pitch: 0.7 } };       // 떨어지며 고개가 젖혀져 방이 위로 멀어진다
     audio.wind(0.2, 0.05); audio.wind(1, 2.8);                                                              // 바람이 점점 커진다
     const dot = $('#ledDot'); dot.style.display = 'block';
-    await sleep(3100);
+    document.body.classList.add('falling');
+    for (let i = 0; i < 200 && this.fall.t < 3.0; i++) await sleep(50);      // 프레임이 느려도 연출 시간(fall.t) 기준으로
     this.pipeline.uniforms.uFade.value = 1; dot.style.display = 'none';
     audio.windStop(0.02);                                // 암전 — 소리도 뚝
     await sleep(900);
@@ -869,13 +870,10 @@ export class UI3D {
     this.camera.rotation.z = Math.sin(f.t * 3) * 0.2;
     const k = Math.max(0, Math.min(1, (f.t - 0.15) / 1.8));
     this.pipeline.uniforms.uFade.value = k * k * (3 - 2 * k);
-    const dot = $('#ledDot');
-    this.camera.updateMatrixWorld(true);
-    const g = this.machine.led.d.group, a = g.localToWorld(new THREE.Vector3(-0.38, 0, 0)).project(this.camera), b = g.localToWorld(new THREE.Vector3(0.38, 0, 0)).project(this.camera);
-    const W = window.innerWidth, H = window.innerHeight;
-    const w = Math.max(2, Math.abs(b.x - a.x) / 2 * W), cx = ((a.x + b.x) / 4 + 0.5) * W, cy = (0.5 - (a.y + b.y) / 4) * H;
-    const life = Math.max(0, 1 - Math.max(0, f.t - 1.6) / 1.3);               // 마지막 1.3초 동안 작아지며 사라짐
-    dot.style.cssText = `display:block;left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${(w * life).toFixed(1)}px;height:${Math.max(1, w * 0.23 * life).toFixed(1)}px;opacity:${life.toFixed(3)}`;
+    // 슬롯머신 LED 한 점: 위로 멀어지며 지수적으로 작아지다가 사라진다 (카메라 투영 대신 화면 연출로 고정 — 프레임이 느려도 같은 모양)
+    const W = window.innerWidth, H = window.innerHeight, e = Math.exp(-1.15 * f.t);
+    const w = 190 * e + 3, cy = H * (0.5 - 0.2 * (1 - Math.exp(-f.t))), life = Math.max(0, Math.min(1, (3.0 - f.t) / 0.9));
+    $('#ledDot').style.cssText = `display:block;left:${(W / 2).toFixed(1)}px;top:${cy.toFixed(1)}px;width:${w.toFixed(1)}px;height:${Math.max(2, w * 0.23).toFixed(1)}px;opacity:${life.toFixed(3)}`;
   }
 
   // ── 상태 → 오브젝트 동기화 ──────────────────────────────
@@ -1294,7 +1292,7 @@ export class UI3D {
       audio.unlock(); audio.play('lever');
       retry.classList.add('pulled');
       setTimeout(() => {
-        sc.classList.remove('open', 'gameover'); sc.onclick = null; this._retrying = false;
+        sc.classList.remove('open', 'gameover'); sc.onclick = null; this._retrying = false; document.body.classList.remove('falling');
         this.fall = null; this.fallY = 0; this.lockPitch = false; this.setView('front', true);
         this.camera.rotation.z = 0; this.pitch = 0; this.anim = null;
         this.room.trapdoor.setOpen(0);
