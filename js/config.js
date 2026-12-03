@@ -18,21 +18,7 @@ export const SYMBOLS = {
 };
 export const SYMBOL_IDS = Object.keys(SYMBOLS);
 
-// 패턴 기본 배수
-export const PATTERN_MULT = {
-  h3: 1,        // 가로: 한 줄 안에서 어디든 같은 심볼 3연속
-  h4: 3,        // 4연속
-  h5: 6,        // 5연속
-  vertical: 2,  // 세로 한 열 3개
-  vshape: 6,    // V / 역V
-  jackpot: 30,  // 15칸 전부
-};
-
-// V자: 위 왼끝 → 가운데 아래 → 위 오른끝  /  역V자는 그 반대
-export const VSHAPES = [
-  { id: 'v',  name: 'V자',  cells: [[0, 0], [1, 1], [2, 2], [1, 3], [0, 4]] },
-  { id: 'iv', name: '역V자', cells: [[2, 0], [1, 1], [0, 2], [1, 3], [2, 4]] },
-];
+// 패턴 정의(모양·배수·등급)는 patterns.js 의 데이터 표 하나에서 관리한다.
 
 export const SKULL_BUST = 3;   // 이 개수 이상이면 그 스핀 당첨금 0
 export const SKULL_HALF = 5;   // 이 개수 이상이면 지갑 절반 손실

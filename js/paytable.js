@@ -3,23 +3,17 @@
 //  수치를 바꾸면 벽의 지급표 종이도 같이 바뀐다. (그리는 쪽은 render/paytable.js)
 //   base = 인쇄된 원래 값 (config), now = 현재 효과가 반영된 값. 둘이 다르면 종이에 파란 볼펜으로 고쳐 쓴다.
 // ─────────────────────────────────────────────────────────────
-import { SYMBOLS, SYMBOL_IDS, PATTERN_MULT, VSHAPES, ROWS, COLS, SKULL_BUST } from './config.js';
+import { SYMBOLS, SYMBOL_IDS, ROWS, COLS, SKULL_BUST } from './config.js';
+import { PATTERNS } from './patterns.js';
 
-const row = (r, c0, c1) => { const a = []; for (let c = c0; c <= c1; c++) a.push([r, c]); return a; };
-const all = () => { const a = []; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) a.push([r, c]); return a; };
-
-/** 패턴 5종 + 가로 3단계 = 7줄. cells 는 그림에서 검게 칠할 칸 */
+/** 지급표의 패턴 줄 — 패턴 데이터 표(patterns.js)에서 그대로. cells 는 그림에서 검게 칠할 칸 (대표 모양) */
 export function patternDefs() {
-  const mid = Math.floor(ROWS / 2);
-  return [
-    { id: 'h3', label: '3 IN ROW', cells: row(mid, 1, 3), base: PATTERN_MULT.h3, now: m => m.hMult[3] },
-    { id: 'h4', label: '4 IN ROW', cells: row(mid, 0, 3), base: PATTERN_MULT.h4, now: m => m.hMult[4] },
-    { id: 'h5', label: '5 IN ROW', cells: row(mid, 0, 4), base: PATTERN_MULT.h5, now: m => m.hMult[5] },
-    { id: 'vertical', label: '3 IN COL', cells: [0, 1, 2].map(r => [r, Math.floor(COLS / 2)]), base: PATTERN_MULT.vertical, now: m => m.vMult },
-    { id: 'v', label: 'V SHAPE', cells: VSHAPES[0].cells, base: PATTERN_MULT.vshape, now: m => m.vShapeMult },
-    { id: 'iv', label: 'INVERTED V', cells: VSHAPES[1].cells, base: PATTERN_MULT.vshape, now: m => m.vShapeMult },
-    { id: 'jackpot', label: 'ALL 15', cells: all(), base: PATTERN_MULT.jackpot, now: m => m.jackpotMult },
-  ];
+  return PATTERNS.map(p => ({ id: p.id, label: p.name, cells: p.cells, base: p.mult, now: m => (m.patternMult && m.patternMult[p.id] != null ? m.patternMult[p.id] : p.mult) }));
+}
+
+/** 규칙 요약 한 줄 (신문/2D 화면용) */
+export function patternSummary(m) {
+  return PATTERNS.map(p => `${p.name} ×${(m.patternMult && m.patternMult[p.id] != null) ? m.patternMult[p.id] : p.mult}`).join(' · ');
 }
 
 /** mods = game.computeMods() 결과 */

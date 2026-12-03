@@ -19,6 +19,8 @@ import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG } from './
 import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum, textWidth } from './pixfont.js';
 import { makeDisplay } from './display.js';
 import { drawCoin, coinWidth } from '../coin.js';
+import { hangulSprite } from './hangul.js';
+import { CoinShower } from './shower.js';
 
 const CELL = 32, BORDER = 4;                       // 아이콘(32px)이 셀에 1:1 로 들어간다
 export const SCREEN_W = COLS * CELL + BORDER * 2;  // 168
@@ -30,8 +32,11 @@ const CARD_CREAM = '#cbbf9e', CARD_ORANGE = '#d9822b', CARD_FRAME = '#a85a14', C
 const POP_RED = '#e8231c', POP_OUT = '#ffb02e', WIN_ORANGE = '#ff7a1a', WIN_GLOW = '#c4161c';
 
 // 패턴 종류는 색이 아니라 테두리 두께와 깜빡임 속도로 구분한다 (색은 전부 주황 + 안쪽 빨간 빛)
-export const PATTERN_STYLE = { h3: { t: 2, hz: 2 }, h4: { t: 3, hz: 3 }, h5: { t: 4, hz: 4.5 }, vertical: { t: 2, hz: 6 }, vshape: { t: 3, hz: 8 }, jackpot: { t: 5, hz: 11 } };
-export const patternStyle = type => PATTERN_STYLE[type] || PATTERN_STYLE.h3;
+export const PATTERN_STYLE = {
+  h: { t: 2, hz: 2 }, v: { t: 2, hz: 3 }, d: { t: 2, hz: 4 }, hl: { t: 3, hz: 3 }, hxl: { t: 3, hz: 4.5 },
+  zig: { t: 3, hz: 6 }, zag: { t: 3, hz: 6.5 }, ground: { t: 4, hz: 8 }, sky: { t: 4, hz: 8.5 }, eye: { t: 4, hz: 10 }, jackpot: { t: 5, hz: 11 },
+};
+export const patternStyle = type => PATTERN_STYLE[type] || PATTERN_STYLE.h;
 const SYMBOL_COLOR = { cherry: '#e8222c', lemon: '#ffe22e', bell: '#ffc41c', gem: '#20c8ee', seven: '#ff3a2c', key: '#ffb81c', skull: '#f4f4e6' };
 const MAX_PARTICLES = 400;
 
@@ -109,6 +114,12 @@ class FxLayer {
     this.popups.push({ text, x: GX0 + c * CELL + CELL / 2, y: GY0 + r * CELL + CELL / 2, t: 0, dur: 0.8 });
     if (this.popups.length > 10) this.popups.shift();
   }
+  /** 패턴 이름 라벨 (한글): 칸 위에 작게 떴다가 사라진다. big 이면 크게(지상·천상·눈) */
+  name(text, cell, big = false) {
+    const [r, c] = cell || [1, 2];
+    this.popups.push({ kind: 'name', text, big, x: GX0 + c * CELL + CELL / 2, y: GY0 + r * CELL + CELL / 2, t: 0, dur: big ? 0.95 : 0.6 });
+    if (this.popups.length > 14) this.popups.shift();
+  }
   setAgain(n) { this.againN = n; this.dirty = true; }
   setTotal(n) { this.total = n > 0 ? fmtNum(n) : null; this.dirty = true; }
   clear() { this.popups.length = 0; this.againN = 0; this.total = null; this.dirty = true; }
@@ -142,6 +153,13 @@ class FxLayer {
     for (const p of this.popups) {
       const k = p.t / p.dur;
       x.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+      if (p.kind === 'name') {                                           // 패턴 이름: 작게(10px) / 크게(22px, 살짝 커지며 등장)
+        const spr = hangulSprite(p.text, p.big ? 22 : 10, '#ffb02e', '#3a1200');
+        const pop = p.big ? 1 + Math.max(0, 0.25 - k * 1.2) : 1;
+        const w = Math.round(spr.width * pop), h = Math.round(spr.height * pop);
+        x.drawImage(spr, Math.round(p.x - w / 2), Math.round(p.y - (p.big ? 22 : 17) - h - 3 * k), w, h);      // 당첨금 숫자 바로 위
+        continue;
+      }
       const s = fitScale(p.text, 64, 3, 2), px = Math.round(p.x), py = Math.round(p.y - 20 * k - s * 3.5);
       drawTextOutlined(x, p.text, px + 1, py + 3, s, '#000', '#000', 'center', 2, true);       // 그림자
       drawTextOutlined(x, p.text, px, py, s, POP_RED, POP_OUT, 'center', 2, true);
@@ -174,6 +192,7 @@ export class ReelScreen {
     this.cellBorders = new Map();   // "r,c" -> [색...]
     this.shape = null;              // { canvas, t, dur }
     this.fx = new FxLayer();        // 당첨금 팝업 · 다시! 카운터 · 최종 합계 — 릴 텍스처와 별도의 위 레이어 (칸의 심볼은 절대 바뀌지 않는다)
+    this.shower = new CoinShower({ x0: GX0, y0: GY0, x1: GX1, y1: GY1 });   // 잭팟 코인 쏟아짐 (릴 창 안쪽에서만)
     this.t = 0;
     this.dirty = true;
   }
@@ -199,7 +218,8 @@ export class ReelScreen {
   setSlow(c) { this.cols[c].speed = 150; this.tenseCol = c; }
 
   // ── 당첨 연출 API ────────────────────────────────────────
-  clearFx() { this.pulse = false; this.chase = 0; this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; }
+  clearFx() { this.pulse = false; this.chase = 0; this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; this.shower.stop(); }
+  startShower(stage) { this.shower.start(stage); this.dirty = true; }
   clearBorders() { this.cellBorders.clear(); this.shape = null; }
   setAgain(n) { this.fx.setAgain(n); }
   setTotal(n) { this.fx.setTotal(n); }
@@ -226,9 +246,13 @@ export class ReelScreen {
       for (let y = GY0; y < GY1; y++) for (let x = GX0; x < GX1; x++) add(x, y);
       thick(GX0, GY0, GX1 - 1, GY1 - 1, 6); thick(GX1 - 1, GY0, GX0, GY1 - 1, 6);
     } else {
-      const t = win.type === 'vshape' ? 10 : 12;
-      for (let i = 0; i + 1 < pts.length; i++) thick(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], t);
-      for (const [px, py] of pts) thick(px, py, px, py, t + 4);        // 칸마다 마디(마름모 느낌)
+      // 패턴 모양 그대로: 칸마다 마디 + 서로 붙어 있는(가로·세로·대각 이웃) 칸 사이를 굵게 이어서 하나의 도형으로
+      const t = win.cells.length >= 8 ? 8 : 12;
+      for (let i = 0; i < win.cells.length; i++) for (let j = i + 1; j < win.cells.length; j++) {
+        const dr = Math.abs(win.cells[i][0] - win.cells[j][0]), dc = Math.abs(win.cells[i][1] - win.cells[j][1]);
+        if (dr <= 1 && dc <= 1) thick(pts[i][0], pts[i][1], pts[j][0], pts[j][1], t);
+      }
+      for (const [px, py] of pts) thick(px, py, px, py, t + 8);        // 칸마다 마디(마름모 느낌)
     }
     const c = document.createElement('canvas'); c.width = W; c.height = SCREEN_H;
     const x = c.getContext('2d');
@@ -241,6 +265,9 @@ export class ReelScreen {
   /** 분홍 굵은 숫자 + 어두운 빨강 외곽선, 그리드 중앙 근처에서 떠올랐다 사라진다 */
   /** 당첨금 숫자: 해당 패턴의 가운데 칸(cell = [행, 열]) 위에 떠 있는 별도 레이어로, 0.8초 동안 위로 떠오르며 사라진다 */
   popup(text, cell) { this.fx.popup(text, cell); }
+
+  /** 패턴 이름 라벨 (cell 은 소수 가능) */
+  patternName(text, cell, big) { this.fx.name(text, cell, big); }
 
   /** 칸(행,열) 중심의 월드 좌표 — 파티클이 그 칸에서 튀어나오게 */
   cellCanvasPos(r, c) { return [GX0 + c * CELL + CELL / 2, GY0 + r * CELL + CELL / 2]; }
@@ -257,6 +284,7 @@ export class ReelScreen {
       else col.bounce = 0;
     }
     if (this.shape) { this.shape.t += dt; if (this.shape.t >= this.shape.dur) this.shape = null; any = true; }
+    this.shower.update(dt); if (this.shower.active) any = true;
     this.fx.update(dt);
     this.fx.visible = this.mode === 'reels';
     if (any || this.skullHits || this.tenseCol >= 0 || this.mode !== 'reels' || this.peekCol || this.cellBorders.size || this.chase > 0) this.dirty = true;
@@ -305,6 +333,7 @@ export class ReelScreen {
       if (this.tenseCol === c && blink) frameRect(x, cx, GY0, CELL, H, 2, '#ff2a1a');
       if (c === 0 && this.peekCol && !col.spinning) frameRect(x, cx, GY0, CELL, H, 2, '#5ad0b8');
     }
+    if (this.mode === 'reels') this.shower.draw(x);                              // 잭팟 코인: 심볼 위, 테두리·팝업·큰 글씨 아래 (릴 창 안쪽으로만 클리핑)
     // 패턴 테두리: 주황 + 칸 안쪽 가장자리의 빨간 은은한 빛. 종류별 두께·깜빡임 속도가 다르다 (겹치면 안쪽으로)
     for (const [k, types] of this.cellBorders) {
       const [r, c] = k.split(',').map(Number);

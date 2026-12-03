@@ -35,7 +35,7 @@ export const DEALS = [
   },
   {
     id: 'lines',
-    gain: '가로 3연속 배수 +1', cost: '해골 가중치 +3',
+    gain: '가로 패턴 배수 +1', cost: '해골 가중치 +3',
     apply(g) { const m = g.state.mods; m.h3Bonus += 1; m.weightBonus.skull = (m.weightBonus.skull || 0) + 3; },
   },
   {
@@ -45,7 +45,7 @@ export const DEALS = [
   },
   {
     id: 'shapes',
-    gain: 'V자·역V자 배수 +3', cost: '상점 가격 +15%',
+    gain: '지그·재그 패턴 배수 +3', cost: '상점 가격 +15%',
     apply(g) { const m = g.state.mods; m.vShapeBonus += 3; m.shopPriceMult *= 1.15; },
   },
   {

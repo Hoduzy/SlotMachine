@@ -13,10 +13,11 @@ import { canvasTexture } from './textures.js';
 import { drawText, frameRect, textWidth } from './pixfont.js';
 import { buildPaytableData } from '../paytable.js';
 
-export const PAPER_W = 0.21, PAPER_H = 0.297;          // A4 (m)
-const CW = 200, CH = 282;                              // 캔버스 (A4 비율, 텍스처 밀도 ≈ 950 texel/m)
+export const PAPER_W = 0.27, PAPER_H = 0.372;          // 패턴 11종이 들어가도록 A4 보다 크고 세로로 긴 종이 (m)
+export const PAPER_ROWS = 354;                           // 종이 텍스처 행 수
+const CW = 256, CH = PAPER_ROWS;                              // 캔버스 (텍스처 밀도 ≈ 950 texel/m)
 const INK = '#16110a', INK_FAINT = '#4e432c', RED = '#b4161b', BLUE = '#2646d0';
-const M = 10;
+const M = 8;
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) + 0x9e3779b9 >>> 0) / 4294967296); }
 
@@ -34,7 +35,7 @@ function makePaperCanvas() {
     const bx = r() * CW, by = r() * CH, br = 8 + r() * 22;
     for (let k = 0; k < 40; k++) { x.fillStyle = `rgba(96,70,36,${0.06 + r() * 0.1})`; x.fillRect(Math.floor(bx + (r() - 0.5) * br * 2), Math.floor(by + (r() - 0.5) * br * 2), 2 + Math.floor(r() * 4), 2 + Math.floor(r() * 3)); }
   }
-  const cx = 150, cy = 218, cr = 19;                           // 커피잔 자국
+  const cx = 198, cy = 292, cr = 19;                           // 커피잔 자국
   for (let a = 0; a < 360; a += 3) { const px = Math.round(cx + Math.cos(a * Math.PI / 180) * cr), py = Math.round(cy + Math.sin(a * Math.PI / 180) * cr * 0.92); x.fillStyle = `rgba(92,60,28,${0.22 + 0.2 * Math.sin(a * 0.07)})`; x.fillRect(px, py, 2, 2); }
   for (let i = 0; i < 30; i++) { x.fillStyle = 'rgba(80,52,24,0.25)'; x.fillRect(Math.floor(cx + (r() - 0.5) * 34), Math.floor(cy + (r() - 0.5) * 30), 1 + Math.floor(r() * 2), 1); }
   // 가장자리 그을음/닳음
@@ -49,7 +50,7 @@ function makePaperCanvas() {
       x.fillStyle = 'rgba(228,214,166,0.4)'; x.fillRect(px + (x0 === x1 ? 1 : 0), py + (x0 === x1 ? 0 : 1), 1, 1);
     }
   };
-  crease(0, 94, CW, 95); crease(0, 188, CW, 187); crease(100, 0, 101, CH);
+  crease(0, 118, CW, 119); crease(0, 236, CW, 235); crease(128, 0, 129, CH);
   return c;
 }
 
@@ -75,7 +76,7 @@ function halftone(src, color) {
 // ── 한글 한 줄을 임계값으로 찍어서 픽셀 글자처럼 (한글 도트 폰트가 없어서) ──
 function drawPixelKorean(ctx, text, x, y, size, color) {
   const t = document.createElement('canvas');
-  const font = `${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`;
+  const font = `bold ${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`;
   const tc = t.getContext('2d');
   tc.font = font;
   const w = Math.ceil(tc.measureText(text).width) + 2;
@@ -108,10 +109,17 @@ function handwrite(ctx, str, x, y, s) {
 const fmt = n => (Number.isInteger(n) ? String(n) : String(+n.toFixed(2)));
 
 /** 값 하나를 그린다: 인쇄된 원래 값, 바뀌었으면 줄 긋고 옆에 새 값 */
-function drawValue(ctx, prefix, base, now, x, y, color = INK) {
+function drawValue(ctx, prefix, base, now, x, y, color = INK, compact = false) {
   const printed = prefix + fmt(base);
+  const changed = Math.abs(now - base) > 1e-9;
+  if (changed && compact) {                                       // 칸이 좁은 곳: 원래 값은 작게(줄 그음), 새 값은 크게 손글씨
+    const w = drawText(ctx, printed, x, y + 6, 1, color);
+    strike(ctx, x, y + 6, w, 7);
+    handwrite(ctx, prefix + fmt(now), x + w + 4, y - 1, 2);
+    return w;
+  }
   const w = drawText(ctx, printed, x, y, 2, color);
-  if (Math.abs(now - base) > 1e-9) { strike(ctx, x, y, w, 14); handwrite(ctx, prefix + fmt(now), x + w + 6, y - 1, 2); }
+  if (changed) { strike(ctx, x, y, w, 14); handwrite(ctx, prefix + fmt(now), x + w + 6, y - 1, 2); }
   return w;
 }
 
@@ -125,7 +133,7 @@ export function drawInk(ctx, data) {
   // 심볼 (해골 제외 6개는 2열 3줄)
   const syms = data.symbols.filter(s => s.id !== 'skull');
   syms.forEach((s, i) => {
-    const x0 = M + (i % 2) * 92, y0 = 42 + Math.floor(i / 2) * 20;
+    const x0 = M + (i % 2) * 120, y0 = 42 + Math.floor(i / 2) * 20;
     ctx.drawImage(halftone(getSymbolIcon(s.id), INK), x0, y0);
     drawValue(ctx, '', s.base, s.now, x0 + 22, y0 + 1);
   });
@@ -134,21 +142,24 @@ export function drawInk(ctx, data) {
   const sy = 42 + 3 * 20;
   ctx.drawImage(halftone(getSymbolIcon('skull'), RED), M, sy);
   drawPixelKorean(ctx, `${fmt(sk.base)} / ${data.skullBust}개 이상 = 무효`, M + 22, sy + 2, 12, RED);
-  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, 122, 2, 1);
+  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, 120, 2, 1);
 
-  // 패턴 7줄: 5x3 격자 그림(해당 칸 검게) + 배수 + 이름
+  // 패턴 11종: 5x3 격자 그림(해당 칸 검게) + "×4" 배수. 두 줄(열)로 나눠 6행 x 2열. 내용은 패턴 데이터 표에서 자동으로
+  const COLW = (CW - 2 * M) / 2, ROWH = 23, TOP = 130;
   data.patterns.forEach((p, i) => {
-    const y0 = 128 + i * 19, gx = M;
+    const col = i % 2, row = Math.floor(i / 2);
+    const gx = M + col * COLW + (col ? 4 : 0), y0 = TOP + row * ROWH;
     const set = new Set(p.cells.map(([r, c]) => r + ',' + c));
     for (let r = 0; r < data.rows; r++) for (let c = 0; c < data.cols; c++) {
       if (set.has(r + ',' + c)) { ctx.fillStyle = INK; ctx.fillRect(gx + c * 6, y0 + r * 6, 5, 5); }
       else frameRect(ctx, gx + c * 6, y0 + r * 6, 5, 5, 1, INK_FAINT);
     }
-    drawValue(ctx, '×', p.base, p.now, gx + 29 + 8, y0 + 1);
-    drawText(ctx, p.label, CW - M - textWidth(p.label, 1), y0 + 5, 1, INK);
+    drawValue(ctx, '\u00d7', p.base, p.now, gx + 29 + 7, y0 + 2, INK, true);
   });
-  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, 264, 2, 1);
-  drawPixelKorean(ctx, '당첨금 = 심볼 가치 × 패턴 배수', M, 266, 12, INK);
+  const fy = TOP + 6 * ROWH + 2;
+  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, fy, 2, 1);
+  drawPixelKorean(ctx, '당첨금 = 심볼 가치 \u00d7 패턴 배수', M, fy + 5, 12, INK);
+  drawPixelKorean(ctx, '높은 패턴에 포함된 낮은 패턴은 계산하지 않음', M, fy + 21, 12, INK);
 
   // 인쇄가 고르지 않은 느낌: 잉크 픽셀 일부를 옅게
   const img = ctx.getImageData(0, 0, CW, CH), d = img.data, r = rng(3);

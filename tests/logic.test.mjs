@@ -10,72 +10,129 @@ const G = s => s.trim().split('\n').map(l => l.trim().split(/\s+/));
 const AB = { C: 'cherry', L: 'lemon', B: 'bell', G: 'gem', 7: 'seven', K: 'key', X: 'skull' };
 const grid = s => G(s).map(r => r.map(c => AB[c]));
 
-test('가로 3/4/5연속 (×1 / ×3 / ×6)', () => {
+test('블랭크 격자는 당첨이 없다', () => {
+  assert.equal(evaluate(grid(`
+    C L B G 7
+    B G 7 C L
+    7 C L B G`)).wins.length, 0);
+});
+
+test('가로 ×1 / 가로-L ×2 / 가로-XL ×3 — 높은 패턴에 포함된 낮은 패턴은 계산하지 않는다', () => {
   const r = evaluate(grid(`
     C C C L B
     7 7 7 7 L
     G G G G G`));
-  const names = r.wins.map(w => [w.type, w.amount]);
-  assert.deepEqual(names, [['h3', 2], ['h4', 30], ['h5', 36]]);
-  assert.equal(r.gross, 68);
+  assert.deepEqual(r.wins.map(w => [w.type, w.amount]), [['h', 2], ['hl', 20], ['hxl', 18]]);
+  assert.equal(r.gross, 40);
 });
 
-test('가로: 한 줄 안에서 어디서든 연속이면 인정 (왼쪽 시작 아니어도)', () => {
+test('가로: 위치/줄에 상관없이 인정, 가로-L 은 왼쪽/오른쪽 시작 두 위치', () => {
   const r = evaluate(grid(`
     L C C C C
-    B L L L B
-    K K L L K`));
+    B K L L L
+    K K B 7 K`));
   assert.deepEqual(r.wins.map(w => [w.type, w.symbol, w.amount, w.cells.map(c => c[1]).join('')]),
-    [['h4', 'cherry', 6, '1234'], ['h3', 'lemon', 3, '123']]);
-  // 오른쪽 끝 3연속, 가운데 3연속
+    [['h', 'lemon', 3, '234'], ['hl', 'cherry', 4, '1234']]);   // 표 순서: 가로 → 가로-L
   const e = evaluate(grid(`
     B L K K K
     C B C C C
     L B L B L`));
-  assert.deepEqual(e.wins.map(w => [w.symbol, w.cells.map(c => c[1]).join('')]), [['key', '234'], ['cherry', '234']]);
+  assert.deepEqual(e.wins.map(w => [w.type, w.symbol, w.cells.map(c => c[1]).join('')]), [['h', 'key', '234'], ['h', 'cherry', '234']]);
+  const l = evaluate(grid(`
+    C C C C L
+    B 7 B 7 B
+    L B L B L`));
+  assert.deepEqual(l.wins.map(w => [w.type, w.cells.map(c => c[1]).join('')]), [['hl', '0123']]);
 });
 
-test('가로: 해골은 연속이어도 패턴이 아님, 한 줄의 서로 다른 구간은 각각 계산', () => {
+test('가로: 해골은 연속이어도 패턴이 아님', () => {
   const r = evaluate(grid(`
     X X X C C
     C C C L L
     L B L B L`));
   assert.equal(r.wins.length, 1);
   assert.equal(r.wins[0].symbol, 'cherry');
-  // 5칸 줄에는 3칸 이상 구간이 두 개 들어갈 수 없지만, 구간 분리 자체는 격자 폭과 무관하게 동작해야 한다.
-  assert.equal(evaluate(grid(`
-    C C C B B
-    L B L B L
-    B L B L B`)).wins.length, 1);
 });
 
-test('세로 ×2, V ×6, 역V ×6', () => {
-  const v = evaluate(grid(`
-    7 L B L 7
-    C 7 L 7 B
-    L B 7 C L`));
-  assert.deepEqual(v.wins.map(w => [w.type, w.name, w.amount]), [['vshape', 'V자', 60]]);
-  const iv = evaluate(grid(`
-    L B G C L
-    C G L G B
-    G L B L G`));
-  assert.deepEqual(iv.wins.map(w => [w.name, w.amount]), [['역V자', 36]]);
+test('세로 ×1: 5개 열 어디든', () => {
   const col = evaluate(grid(`
-    K L B C L
-    K C L B B
-    K B C L L`));
-  assert.deepEqual(col.wins.map(w => [w.type, w.amount]), [['vertical', 10]]);
+    K L B C 7
+    K C G B L
+    K B C L 7`));
+  assert.deepEqual(col.wins.map(w => [w.type, w.amount]), [['v', 5]]);
   assert.equal(col.keyWin, true);
+  const last = evaluate(grid(`
+    K L B C 7
+    B C 7 B 7
+    C B L L 7`));
+  assert.deepEqual(last.wins.map(w => [w.type, w.cells.map(c => c.join(',')).join(' ')]), [['v', '0,4 1,4 2,4']]);
 });
 
-test('잭팟 ×30: 15칸 + 다른 패턴 모두 합산', () => {
+test('대각 ×1: ↘ ↙ 모두, 3x3 어느 위치든, X자는 두 개 다 계산', () => {
+  const d = evaluate(grid(`
+    C L B G 7
+    B C K B 7
+    7 K C L G`));
+  assert.deepEqual(d.wins.map(w => [w.type, w.cells.map(c => c.join(',')).join(' ')]), [['d', '0,0 1,1 2,2']]);
+  const back = evaluate(grid(`
+    C L B G K
+    B G 7 K 7
+    7 C K L C`));
+  assert.deepEqual(back.wins.map(w => [w.type, w.cells.map(c => c.join(',')).join(' ')]), [['d', '0,4 1,3 2,2']]);
+  const x = evaluate(grid(`
+    C L C B K
+    L C L G 7
+    C L C K B`));
+  assert.deepEqual(x.wins.map(w => w.type), ['d', 'd']);
+});
+
+test('지그 ×4 / 재그 ×4 (5칸), 지상 ×7 / 천상 ×7 (8칸) — 포함된 하위 패턴은 계산하지 않음', () => {
+  const zig = evaluate(grid(`
+    L B 7 G L
+    B 7 L 7 C
+    7 L K L 7`));
+  assert.deepEqual(zig.wins.map(w => [w.type, w.amount]), [['zig', 40]]);
+  const zag = evaluate(grid(`
+    G L B K G
+    B G L G C
+    L B G C K`));
+  assert.deepEqual(zag.wins.map(w => [w.type, w.amount]), [['zag', 24]]);
+  const ground = evaluate(grid(`
+    L B 7 G L
+    B 7 L 7 C
+    7 7 7 7 7`));
+  assert.deepEqual(ground.wins.map(w => [w.type, w.amount]), [['ground', 70]]);
+  const sky = evaluate(grid(`
+    G G G G G
+    B G L K C
+    L B G C K`.replace('B G L K C', 'B G L G C')));
+  assert.deepEqual(sky.wins.map(w => [w.type, w.amount]), [['sky', 6 * 7]]);
+});
+
+test('눈 ×8 (가운데만 빈 10칸)', () => {
+  const eye = evaluate(grid(`
+    L C C C B
+    C C 7 C C
+    G C C C K`));
+  assert.deepEqual(eye.wins.map(w => [w.type, w.amount, w.cells.length]), [['eye', 2 * 8, 10]]);
+});
+
+test('잭팟 ×10: 15칸이 같으면 잭팟만 계산', () => {
   const r = evaluate(grid(`
     B B B B B
     B B B B B
     B B B B B`));
-  // 가로5 ×6 ×3줄(18) + 세로 ×2 ×5열(10) + V/역V(6×2=12) + 잭팟(30) = 70배 × 종 4
   assert.equal(r.jackpot, true);
-  assert.equal(r.gross, 4 * (6 * 3 + 2 * 5 + 6 * 2 + 30));
+  assert.deepEqual(r.wins.map(w => [w.type, w.amount]), [['jackpot', 4 * 10]]);
+  assert.equal(r.gross, 40);
+});
+
+test('서로 포함 관계가 아닌 패턴은 모두 계산 (가로 줄 + 세로 줄)', () => {
+  const r = evaluate(grid(`
+    C C C B 7
+    L B C G K
+    7 G C K B`));
+  assert.deepEqual(r.wins.map(w => w.type), ['h', 'v']);
 });
 
 test('해골 3개: 무효 / 5개: 절반 / 해골은 패턴 아님', () => {
@@ -98,7 +155,7 @@ test('심볼 가치 / 가중치 표', () => {
     { cherry: [2, 30], lemon: [3, 26], bell: [4, 17], gem: [6, 10], seven: [10, 6], key: [5, 8], skull: [0, 3] });
 });
 
-test('anticipation: 마지막 열이 3연속을 만들거나 늘릴 수 있으면 긴장', () => {
+test('anticipation: 마지막 열이 패턴을 만들거나 늘릴 수 있으면 긴장', () => {
   assert.equal(anticipation(grid(`
     C C C C L
     B L B L B
@@ -108,9 +165,9 @@ test('anticipation: 마지막 열이 3연속을 만들거나 늘릴 수 있으�
     B C L B C
     C B C L B`)), true);          // 3·4열이 같아서 5열이 맞으면 3연속
   assert.equal(anticipation(grid(`
-    C L B C L
-    B C L B C
-    L B C L B`)), false);
+    C L B G 7
+    B G 7 C L
+    7 C L B G`)), false);
 });
 
 test('가중치 반영 (보석 +5)', () => {
@@ -126,8 +183,8 @@ test('가중치 반영 (보석 +5)', () => {
 function seeded(seed = 1) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
 const BLANK = grid(`
     C L B G 7
-    L B G 7 C
-    B G 7 C L`);
+    B G 7 C L
+    7 C L B G`);   // 어떤 패턴(가로·세로·대각 포함)도 만들지 않는 격자
 
 function playRound(g, opt = 'many', grids = []) {
   g.chooseRound(opt);
@@ -177,16 +234,17 @@ test('부적: 토끼발/숟가락/탄 카드/복권/이빨/병뚜껑/손목시�
   ['rabbit', 'rabbit', 'spoon', 'card', 'lottery', 'tooth'].forEach(id => g.addCharm(id));
   const m = g.computeMods();
   assert.equal(m.symbolBonus.cherry, 4);
-  assert.equal(m.vMult, 3);
-  assert.equal(m.hMult[5], 9);                 // 6 + 탄 카드 3
-  assert.equal(m.jackpotMult, 60);             // 30 × 복권 2
+  assert.equal(m.patternMult.v, 2);            // 1 + 휜 숟가락 1
+  assert.equal(m.patternMult.hxl, 6);          // 3 + 탄 카드 3
+  assert.equal(m.patternMult.jackpot, 20);     // 10 × 복권 2
+  assert.equal(m.patternMult.hl, 2);
   assert.equal(m.toothPerSkull, 3);
   const r = evaluate(grid(`
     C C C C C
     C L B X L
     C B L B X`), m);
-  // 체리 가치 2+4=6: 가로5(9배)=54, 세로1열(2+1=3배)=18, 이빨 2×3=6
-  assert.equal(r.gross, 54 + 18 + 6);
+  // 체리 가치 2+4=6: 가로-XL(6배)=36, 세로1열(2배)=12, 이빨 2×3=6
+  assert.equal(r.gross, 36 + 12 + 6);
 
   const g2 = new Game({ rng: seeded(7) });
   g2.newGame();
@@ -342,10 +400,7 @@ test('다시!: 확률 실패 시 중단 / 당첨 없으면 발동 안 함 / 해�
   g.addCharm('gear'); g.chooseRound('many'); g.forceNextGrid(ROW);
   assert.equal(g.spin().againCount, 2);
   const g2 = new Game({ rng: () => 0 }); g2.newGame(); g2.addCharm('gear'); g2.chooseRound('many');
-  g2.forceNextGrid(grid(`
-    C L B G 7
-    L B G 7 C
-    B G 7 C L`));
+  g2.forceNextGrid(BLANK);
   assert.equal(g2.spin().againCount, 0);
   const g3 = new Game({ rng: () => 0 }); g3.newGame(); g3.addCharm('gear'); g3.chooseRound('many');
   g3.forceNextGrid(grid(`
@@ -490,4 +545,16 @@ test('정산: 이미 다 입금했으면 정산 없이 바로 통과, 저장/복
   assert.ok(h2.loadState(fake.load()));
   assert.equal(h2.state.phase, 'settle');
   assert.ok(h2.state.settle.timeLeft <= 30 && h2.state.settle.timeLeft > 17);
+});
+
+test('개발용 패턴 판정 확인 6종 (js/patterns_check.js)', async () => {
+  const { runChecks } = await import('../js/patterns_check.js');
+  assert.equal(runChecks(() => {}), true);
+});
+
+test('패턴 데이터 표: 11종, 순서/배수/칸 수', async () => {
+  const { PATTERNS } = await import('../js/patterns.js');
+  assert.deepEqual(PATTERNS.map(p => [p.id, p.mult, p.cells.length, p.placements.length]), [
+    ['h', 1, 3, 9], ['v', 1, 3, 5], ['d', 1, 3, 6], ['hl', 2, 4, 6], ['hxl', 3, 5, 3], ['zig', 4, 5, 1], ['zag', 4, 5, 1],
+    ['ground', 7, 8, 1], ['sky', 7, 8, 1], ['eye', 8, 10, 1], ['jackpot', 10, 15, 1]]);
 });

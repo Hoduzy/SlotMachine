@@ -118,11 +118,12 @@ export class Game {
     m.symbolBonus.cherry = (m.symbolBonus.cherry || 0) + 2 * n('rabbit');
     m.weightBonus = { ...d.weightBonus };
     m.weightBonus.gem = (m.weightBonus.gem || 0) + 5 * n('moth');
-    m.hMult[3] += d.h3Bonus;
-    m.hMult[5] += 3 * n('card');
-    m.vMult += n('spoon');
-    m.vShapeMult += d.vShapeBonus;
-    m.jackpotMult = (m.jackpotMult + d.jackpotBonus) * Math.pow(2, n('lottery'));
+    const pm = m.patternMult;
+    pm.h += d.h3Bonus;                                   // 거래: 가로 배수 +1
+    pm.hxl += 3 * n('card');                             // 탄 카드: 가로-XL 배수 +3
+    pm.v += n('spoon');                                  // 휜 숟가락: 세로 배수 +1
+    pm.zig += d.vShapeBonus; pm.zag += d.vShapeBonus;    // 거래: 지그·재그 배수 +3
+    pm.jackpot = (pm.jackpot + d.jackpotBonus) * Math.pow(2, n('lottery'));   // 구멍 난 복권: 잭팟 패턴 배수 ×2
     m.globalMult = d.globalMult;
     m.toothPerSkull = 3 * n('tooth') + d.toothBonus;
     return m;

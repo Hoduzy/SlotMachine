@@ -6,6 +6,7 @@
 import { ROWS, COLS, SYMBOLS, SYMBOL_IDS, ROUNDS_PER_DEADLINE, MAX_CHARMS, baseDebt } from './config.js';
 import { CHARMS, CHARM_IDS } from './charms.js';
 import { DEAL_MAP, dealText } from './deals.js';
+import { patternSummary } from './paytable.js';
 import { getSymbolIcon, iconElement, ICON_SIZE } from './icons.js';
 
 const $ = sel => document.querySelector(sel);
@@ -213,7 +214,7 @@ export class UI2D {
     const deals = s.deals.map(id => { const t = dealText(DEAL_MAP[id], g); return `<li>${t.gain} / <span class="bad">${t.cost}</span></li>`; }).join('');
     $('#rules').innerHTML = `
       <table><tr><th>심볼</th><th>가치</th><th>가중치</th><th>확률</th></tr>${rows}</table>
-      <p>가로 3/4/5연속 ×${m.hMult[3]} / ×${m.hMult[4]} / ×${m.hMult[5]} · 세로 ×${m.vMult} · V/역V ×${m.vShapeMult} · 잭팟 ×${m.jackpotMult}</p>
+      <p>${patternSummary(m)}</p>
       <p>전체 배수 ×${+m.globalMult.toFixed(3)} · 해골당 +${m.toothPerSkull} · 상점 가격 ×${+s.mods.shopPriceMult.toFixed(2)}</p>
       ${deals ? `<p>받아들인 거래:</p><ul>${deals}</ul>` : ''}`;
   }

@@ -8,8 +8,12 @@ import * as THREE from 'three';
 import { ROWS, COLS, SYMBOLS, ROUNDS_PER_DEADLINE, SYMBOL_IDS, SETTLE_URGENT } from './config.js';
 import { CHARMS } from './charms.js';
 import { DEAL_MAP, dealText } from './deals.js';
+import { patternSummary } from './paytable.js';
+import { PATTERN_MAP } from './patterns.js';
+import { evaluate } from './slot.js';
 import { PS1Pipeline } from './render/ps1.js';
 import { buildRoom } from './render/room.js';
+import { PAPER_ROWS, PAPER_H } from './render/paytable.js';
 import { ParticleLayer } from './render/particles.js';
 import { setStageBypass } from './render/ps1.js';
 import { fmtNum } from './render/pixfont.js';
@@ -135,10 +139,10 @@ export class UI3D {
     const pt = this.room.paytable;
     pt.group.updateMatrixWorld(true);
     const c = pt.group.getWorldPosition(new THREE.Vector3());
-    // 종이 텍스처(282행)가 저해상도 화면에서 정확히 1:1 픽셀이 되는 거리 — 글자 획이 겹치거나 빠지지 않는다.
+    // 종이 텍스처(PAPER_ROWS 행)가 저해상도 화면에서 정확히 1:1 픽셀이 되는 거리 — 글자 획이 겹치거나 빠지지 않는다.
     // 시야각을 좁게 잡아 원근 왜곡도 줄인다.
     const fov = 22, t = Math.tan(THREE.MathUtils.degToRad(fov) / 2);
-    const dist = (this.pipeline.lowH / 282 * 0.297 / 2) / t;
+    const dist = (this.pipeline.lowH / PAPER_ROWS * PAPER_H / 2) / t;
     this.zoomPose = { pos: new THREE.Vector3(c.x, c.y, c.z + 0.012 + dist), fov, yaw: 0, pitch: 0 };
   }
   enterZoom() { if (this.busy || this.fall) return; this.zoomed = true; this.hover = null; this.say('지급표 — 다시 탭하거나 좌우로 돌리면 돌아간다'); }
@@ -468,16 +472,23 @@ export class UI3D {
       for (const ev of res.evaluations) {
         if (ev.k > 0) await this.againBeat(ev.k);
         for (const w of ev.wins) {
+          // 패턴 하나: 음(뒤로 갈수록 높아짐) → 테두리 번쩍 + 반투명 주황 도형 + 칸 위에 이름 → 잠시 뒤 당첨금이 떠오름
+          const tier = w.tier || 1, anchor = this.patternAnchor(w.cells);
           audio.play('pattern', { step: idx });
-          reel.showShape(w); reel.addBorder(w); reel.popup('+' + fmtNum(w.amount), w.cells[Math.floor(w.cells.length / 2)]);
-          // 코인 파티클: 그 패턴의 칸들에서 위쪽·양옆으로 팍 튀어나온다 (개수는 당첨금에 비례, 5~250)
-          this.particles.burst(this.cellsToScreen(w.cells), 5 + 150 * w.amount / debt, 1 + Math.min(0.6, w.amount / debt));
-          this.clink(Math.min(4, 1 + Math.floor(w.amount / debt * 8)));
+          reel.showShape(w, 0.55); reel.addBorder(w); reel.patternName(w.name, anchor, tier === 5);
+          // 코인 파티클(화면 아래로 떨어지는 쪽): 뒤쪽 패턴일수록 크게 — 지그·재그 20개, 지상·천상·눈 40개 + 약한 흔들림. 나머지는 당첨금 비례(5~19, 잭팟은 5~250)
+          const prop = 5 + 150 * w.amount / debt;
+          const count = tier === 4 ? 20 : tier === 5 ? 40 : tier === 6 ? prop : Math.min(19, prop);
+          this.particles.burst(this.cellsToScreen(w.cells), count, 1 + Math.min(0.6, w.amount / debt) + (tier >= 4 ? 0.2 : 0));
+          if (tier === 5) this.shake(0.012, 0.35);
+          this.clink(Math.min(4, 1 + Math.floor(w.amount / debt * 8) + (tier >= 4 ? 1 : 0)));
+          await sleep(tier === 5 ? 340 : 230);
+          reel.popup('+' + fmtNum(w.amount), anchor);
           cum += w.amount; shown += w.amount; this.display.wallet = shown; this.updateHud();
           await this.bumpStage(cum / debt);
           if (w.type === 'jackpot') this.jackpotScene();
           idx++;
-          await sleep(Math.max(430, 820 * Math.pow(0.92, idx)) * (this.stage.level >= 4 ? 0.8 : 1));
+          await sleep(Math.max(360, 700 * Math.pow(0.92, idx)) * (this.stage.level >= 4 ? 0.8 : 1));   // 이어질수록 간격이 조금씩 짧아진다
         }
       }
     }
@@ -536,6 +547,7 @@ export class UI3D {
     const m = this.machine, reel = this.screen, ctr = [[this.cellsToScreen([[1, 2]])[0]]][0];
     const burst = (cnt, pw = 1.1) => this.particles.burst(this.cellsToScreen([[0, 1], [1, 2], [2, 3], [1, 0], [1, 4]]), cnt, pw);
     if (n >= 1) audio.play('stage', { step: Math.max(0, n - 1) });
+    if (n >= 2) reel.startShower(n);                                          // 2단계~: 릴 창 안에서 코인이 쏟아진다 (양·시간은 단계별)
     if (n === 1) { reel.pulse = true; m.led.blink = 1e9; burst(20); }
     if (n === 2) {
       reel.chase = 14; setStageBypass(true); this.fx.dollyT = 0.04; this.fx.rate = 3;
@@ -604,12 +616,26 @@ export class UI3D {
     const A = (...r) => r;
     const small = [['cherry', 'cherry', 'cherry', 'lemon', 'bell'], ['lemon', 'bell', 'key', 'gem', 'lemon'], ['bell', 'lemon', 'gem', 'bell', 'key']];       // 체리 가로 3연속 (+2)
     const mid = [['lemon', 'bell', 'key', 'gem', 'lemon'], ['gem', 'gem', 'gem', 'cherry', 'bell'], ['bell', 'lemon', 'cherry', 'bell', 'lemon']];          // 보석 가로 3연속 (+6)
-    const full = Array.from({ length: 3 }, () => Array(5).fill('gem'));                                                                                    // 15칸 잭팟 (=420)
+    const full = Array.from({ length: 3 }, () => Array(5).fill('gem'));                                                                                    // 15칸 잭팟 (보석 6 × 10 = 60)
     const ratio = [0.02, 0.12, 0.25, 0.6, 1.2, 2.6][Math.max(0, Math.min(5, n))];
     const grid = n === 0 ? small : n === 1 ? mid : full;
-    const pay = n === 0 ? 2 : n === 1 ? 6 : 420;
+    const pay = evaluate(grid, g.computeMods()).gross;                                                             // 실제 당첨금 — 빚을 이 값/비율로 맞춘다
     s.charms = s.charms.filter(c => c.id !== 'gear'); s.phase = 'spin'; s.spinsLeft = Math.max(2, s.spinsLeft); s.roundOver = false;
     s.debt = Math.max(1, Math.round(pay / ratio)); s.deposited = 0; s.wallet = Math.max(s.wallet, 10);
+    g.forceNextGrid(grid); g.commit();
+    return this.doSpin('button');
+  }
+
+  /** 개발용: 패턴 하나를 강제로 발동 (콘솔에서 forcePattern('ground') / forcePattern('ground', 'seven', 2) 는 빚 대비 200% → 5단계). id: h v d hl hxl zig zag ground sky eye jackpot */
+  forcePattern(id = 'ground', symbol = 'seven', ratio = 0.05) {
+    const g = this.game, s = g.state, p = PATTERN_MAP[id]; if (!s || !p) return;
+    if (this.view !== 'front') this.setView('front', true);
+    const FILL = [['cherry', 'lemon', 'bell', 'gem', 'key'], ['bell', 'gem', 'key', 'cherry', 'lemon'], ['key', 'cherry', 'lemon', 'bell', 'gem']];   // 어떤 패턴도 안 만드는 바탕
+    const grid = FILL.map(r => r.slice());
+    for (const [r, c] of p.cells) grid[r][c] = symbol;
+    s.charms = s.charms.filter(c => c.id !== 'gear'); s.phase = 'spin'; s.spinsLeft = Math.max(2, s.spinsLeft); s.roundOver = false;
+    s.deposited = 0; s.wallet = Math.max(s.wallet, 10);
+    s.debt = Math.max(1, Math.round(evaluate(grid, g.computeMods()).gross / ratio));                         // ratio = 당첨금/빚 (기본 5% → 0단계, 패턴 연출만 보인다)
     g.forceNextGrid(grid); g.commit();
     return this.doSpin('button');
   }
@@ -649,7 +675,12 @@ export class UI3D {
   // ── 연출 ────────────────────────────────────────────────
   shake(amp, dur) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, dur); }
   redFlash(dur) { this.flash = { color: 'red', t: dur }; }
-  jackpotScene() { this.flash = { color: 'orange', t: 2.2 }; this.machine.led.crazy = 2.5; this.shake(0.06, 1.0); }
+  jackpotScene() { this.flash = { color: 'orange', t: 2.2 }; this.machine.led.crazy = 2.5; this.shake(0.06, 1.0); this.screen.startShower(Math.max(2, this.stage.level)); }
+  /** 패턴 칸들의 중심 (행, 열 — 소수). 팝업·이름 라벨이 뜨는 자리 */
+  patternAnchor(cells) {
+    const n = cells.length;
+    return [cells.reduce((a, x) => a + x[0], 0) / n, cells.reduce((a, x) => a + x[1], 0) / n];
+  }
 
   async candleScene() {
     this.say('바닥이 열린다— 초 토막이 타오르며 발목을 붙잡았다. 초는 재가 되었다.', 'bad');
@@ -867,6 +898,11 @@ export class UI3D {
     this.particles.update(dt);
     if (this.fountain > 0) { this._fountainAcc += dt; while (this._fountainAcc > 0.045 && this.fountain > 0) { this._fountainAcc -= 0.045; const n = Math.min(this.fountain, 4); this.fountain -= n; this.particles.burst(this.cellsToScreen([[1, 1], [1, 2], [1, 3]]), n, 1.1); if (Math.random() < 0.4) this.clink(1); } }
     this.machine.update(dt);
+    {                                                                         // 코인 쏟아지는 소리: 연출 동안 이어서, 음높이 랜덤, 초당 최대 개수 제한
+      const inten = this.screen.shower.intensity;
+      this.showerSnd = (this.showerSnd || 0) - dt;
+      if (inten > 0 && this.showerSnd <= 0) { audio.play('shower'); this.showerSnd = 1 / Math.min(22, 7 + inten * 0.12); }
+    }
     this.room.atm.update(dt);
     this.room.shelf.update(dt);
     this.room.phone.update(dt);
@@ -958,7 +994,7 @@ export class UI3D {
       const rows = SYMBOL_IDS.map(id => `<tr><td>${SYMBOLS[id].name}</td><td>${SYMBOLS[id].value + (m.symbolBonus[id] || 0)}</td><td>${(w[id] / tw * 100).toFixed(1)}%</td></tr>`).join('');
       const div = el('div', 'rules');
       div.innerHTML = `<table><tr><th>심볼</th><th>가치</th><th>확률</th></tr>${rows}</table>
-        <p>가로(한 줄 어디서든 이어지면) 3/4/5연속 ×${m.hMult[3]}/×${m.hMult[4]}/×${m.hMult[5]} · 세로 ×${m.vMult} · V/역V ×${m.vShapeMult} · 15칸 잭팟 ×${m.jackpotMult}</p>
+        <p>${patternSummary(m)}</p><p>높은 패턴에 포함된 낮은 패턴은 계산하지 않는다.</p>
         <p>전체 배수 ×${+m.globalMult.toFixed(3)} · 해골 3개↑ 당첨 무효 · 5개↑ 지갑 절반 · 해골당 +${m.toothPerSkull}</p>
         <p>빚 ${s.debt}¢ 중 ${s.deposited}¢ 입금 · 기한 ${s.deadline + 1} · 라운드 ${Math.min(s.round, 3)}/3</p>
         ${s.deals.length ? '<p>거래: ' + s.deals.map(id => { const t = dealText(DEAL_MAP[id], g); return `${t.gain} / <span class="bad">${t.cost}</span>`; }).join(' · ') + '</p>' : ''}

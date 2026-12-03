@@ -42,7 +42,7 @@ function tone(freq, { dur = 0.12, type = 'square', vol = 0.18, delay = 0, slide 
 }
 
 // 합성 버전 (파일이 없을 때)
-const clinkT = [];
+const clinkT = [], showerT = [];
 const SYNTH = {
   pattern: ({ step = 0 }) => { const f = hz(stepToSemitone(step)) * 2; tone(f, { dur: 0.14, vol: 0.2 }); tone(f * 2, { dur: 0.08, type: 'triangle', vol: 0.08, delay: 0.02 }); },
   coin:    ({ step = 0 }) => { const f = 1200 + step * 90; tone(f, { dur: 0.06, type: 'square', vol: 0.08 }); tone(f * 1.5, { dur: 0.1, type: 'square', vol: 0.08, delay: 0.05 }); },
@@ -74,6 +74,12 @@ const SYNTH = {
     const now = performance.now(); while (clinkT.length && now - clinkT[0] > 1000) clinkT.shift();
     if (clinkT.length >= 15) return; clinkT.push(now);
     const f = 1500 + Math.random() * 1300; tone(f, { dur: 0.07, type: 'square', vol: 0.05 }); tone(f * 1.5, { dur: 0.1, type: 'triangle', vol: 0.05, delay: 0.03 });
+  },
+  shower:  () => {                                   // 코인 쏟아짐 — 짧은 짤랑을 이어서. 자체 제한 초당 24번, 음높이 랜덤
+    const now = performance.now(); while (showerT.length && now - showerT[0] > 1000) showerT.shift();
+    if (showerT.length >= 24) return; showerT.push(now);
+    const f = 1800 + Math.random() * 2600; tone(f, { dur: 0.045, type: 'triangle', vol: 0.03 });
+    if (Math.random() < 0.3) tone(f * 1.5, { dur: 0.06, type: 'square', vol: 0.015, delay: 0.015 });
   },
   tick2:   ({ step = 0 }) => { tone(500 + step * 70, { dur: 0.035, type: 'square', vol: 0.09 }); },        // 카운트업 틱: 점점 높아짐
   whoosh:  () => { tone(500, { dur: 0.35, type: 'sawtooth', vol: 0.05, slide: 0.2 }); },
