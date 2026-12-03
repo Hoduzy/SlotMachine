@@ -12,7 +12,7 @@ import { patternSummary } from './paytable.js';
 import { PATTERN_MAP } from './patterns.js';
 import { evaluate } from './slot.js';
 import { PS1Pipeline } from './render/ps1.js';
-import { buildRoom } from './render/room.js';
+import { buildRoom, LAVA_Y } from './render/room.js';
 import { PAPER_ROWS, PAPER_H } from './render/paytable.js';
 import { ParticleLayer } from './render/particles.js';
 import { setStageBypass } from './render/ps1.js';
@@ -830,50 +830,90 @@ export class UI3D {
   }
 
   /**
-   * 게임오버: 금속 걸쇠 풀리는 소리 → 0.5초 정적 → 해치가 아래로 열리고 추락. 방이 위로 멀어지고 슬롯머신의 주황 LED 만 작게 남았다가 사라진다.
-   * 바람 소리가 점점 커지다 암전 → 기록 화면.
+   * 게임오버 (바닥의 진짜 구멍 → 수직 갱도 → 용암)
+   *  1. 걸쇠 풀리는 소리 → 0.5초 정적 → 해치 문짝이 아래로 젖혀지며 열리고, 의자가 먼저 떨어진다
+   *  2. 0.3초 동안 고개를 숙여 구멍 아래를 본다 (멀리 작은 주황빛 용암)
+   *  3~6. 구멍 중심으로 수직 낙하: 중력 가속(약 2초), 시선은 계속 용암, 흔들림·시야각 확대, 바람/끓는 소리
+   *  7. 용암 표면 약 1 위에서 주황 0.1초 번쩍 → 암전, 모든 소리 컷 → 1초 정적 → GAME OVER
    */
   async gameOverScene() {
     this.busy = true;
     this.closePanel();
-    this.dragOff = { yaw: 0, pitch: 0 }; this.setView('front', true); this.lockPitch = false;
-    this.anim = { t: 0, dur: 0.8, from: { yaw: this.yaw, pitch: this.pitch }, to: { yaw: 0, pitch: -1.35 } };   // 발밑 해치를 내려다본다
-    this.lockPitch = true;
+    this.dragOff = { yaw: 0, pitch: 0 }; this.lockPitch = true; this.anim = null; this.zoomed = false;
+    const pit = this.room.pit;
+    pit.showChair(true);                                  // 시선 아래(화면 밖)에 의자가 원래 있던 자리
     audio.stopAll(); audio.setTension(0, 7);
-    audio.play('trapdoor', { phase: 'latch' });          // 금속 걸쇠가 풀린다
-    await sleep(380);
-    await sleep(500);                                    // 0.5초의 정적
-    this.say('바닥이 열렸다.', 'bad');
-    this.room.trapdoor.setOpen(1);
+    audio.play('trapdoor', { phase: 'latch' });          // 1. 금속 걸쇠가 풀린다
+    await sleep(350);
+    await sleep(500);                                    //    0.5초의 정적
+    this.room.trapdoor.setOpen(1);                       //    해치가 아래로 열린다
     audio.play('trapdoor', { phase: 'open' });
-    this.shake(0.05, 0.8);
-    await sleep(500);
-    this.fall = { t: 0, v: 0 };
-    this.anim = { t: 0, dur: 2.4, from: { yaw: 0, pitch: this.pitch }, to: { yaw: 0, pitch: 0.7 } };       // 떨어지며 고개가 젖혀져 방이 위로 멀어진다
-    audio.wind(0.2, 0.05); audio.wind(1, 2.8);                                                              // 바람이 점점 커진다
-    const dot = $('#ledDot'); dot.style.display = 'block';
+    pit.dropChair(); pit.setActive(true);
+    this.shake(0.03, 0.4);
     document.body.classList.add('falling');
-    for (let i = 0; i < 200 && this.fall.t < 3.0; i++) await sleep(50);      // 프레임이 느려도 연출 시간(fall.t) 기준으로
-    this.pipeline.uniforms.uFade.value = 1; dot.style.display = 'none';
-    audio.windStop(0.02);                                // 암전 — 소리도 뚝
-    await sleep(900);
+    const yaw0 = this.yaw + this.dragOff.yaw, pitch0 = this.poseAt(yaw0).pitch + this.pitch;
+    this.fall = { phase: 'look', t: 0, yaw: yaw0, pitch0, log: 0, done: false };
+    this.camera.far = 40; this.camera.updateProjectionMatrix();
+    this._fog = this._fog || { color: this.scene.fog.color.clone(), near: this.scene.fog.near, far: this.scene.fog.far };
+    for (let i = 0; i < 400 && !this.fall.done; i++) await sleep(25);       // 프레임이 느려도 연출 시간(fall.t) 기준으로 끝난다
+    await sleep(1000);                                   // 7. 1초 정적
+    audio.restore();
     this.busy = false;
     this.showGameOver();
   }
 
-  /** 추락 중: 방은 어둠에 묻히고 슬롯머신의 주황 LED 한 점만 화면 위로 멀어지며 작아지다 사라진다 */
+  /** 낙하 연출 한 프레임. 카메라 위치·각도·시야각을 직접 지정한다 (용암·갱도는 월드 고정, 카메라만 움직인다) */
   updateFall(dt) {
-    const f = this.fall;
-    f.t += dt; f.v += 9 * dt;
-    this.fallY = (this.fallY || 0) + f.v * dt;
-    this.camera.position.y -= this.fallY;
-    this.camera.rotation.z = Math.sin(f.t * 3) * 0.2;
-    const k = Math.max(0, Math.min(1, (f.t - 0.15) / 1.8));
-    this.pipeline.uniforms.uFade.value = k * k * (3 - 2 * k);
-    // 슬롯머신 LED 한 점: 위로 멀어지며 지수적으로 작아지다가 사라진다 (카메라 투영 대신 화면 연출로 고정 — 프레임이 느려도 같은 모양)
-    const W = window.innerWidth, H = window.innerHeight, e = Math.exp(-1.15 * f.t);
-    const w = 190 * e + 3, cy = H * (0.5 - 0.2 * (1 - Math.exp(-f.t))), life = Math.max(0, Math.min(1, (3.0 - f.t) / 0.9));
-    $('#ledDot').style.cssText = `display:block;left:${(W / 2).toFixed(1)}px;top:${cy.toFixed(1)}px;width:${w.toFixed(1)}px;height:${Math.max(2, w * 0.23).toFixed(1)}px;opacity:${life.toFixed(3)}`;
+    const f = this.fall, cam = this.camera, EYE_Y = EYE.y;
+    const LOOK = 0.3, HOLD = 0.25, DROP = 2.0, DOWN = -Math.PI / 2 + 0.03;
+    const endY = LAVA_Y + 1, g = 2 * (EYE_Y - endY) / (DROP * DROP);      // 2초에 용암 1 위까지 떨어지는 중력 가속도
+    f.t += dt;
+    let y = EYE_Y, pitch = DOWN, roll = 0, fov = this.poseAt(f.yaw).fov, sx = 0, sz = 0, v = 0;
+    if (f.phase === 'look') {                            // 2. 고개를 숙인다 (0.3초) → 잠깐 멈춰 구멍 아래를 본다
+      const k = Math.min(1, f.t / LOOK);
+      pitch = f.pitch0 + (DOWN - f.pitch0) * ease(k);
+      if (f.t >= LOOK + HOLD) { f.phase = 'drop'; f.t = 0; f.fov0 = fov; audio.wind(0.08, 0.05); }
+    } else if (f.phase === 'drop') {                     // 3~6. 수직 낙하
+      const t = Math.min(f.t, DROP), k = t / DROP;
+      y = EYE_Y - 0.5 * g * t * t; v = g * t;
+      const sp = v / (g * DROP);                         // 속도 0..1
+      fov = f.fov0 + (100 - f.fov0) * Math.pow(k, 1.4);  // 시야각이 서서히 넓어진다
+      const amp = 0.004 + 0.03 * sp;                      // 점점 심해지는 흔들림 (구멍 중심 근처에서만)
+      sx = (Math.random() - 0.5) * amp * 2; sz = (Math.random() - 0.5) * amp * 2;
+      roll = Math.sin(f.t * 9) * 0.05 * sp + (Math.random() - 0.5) * 0.02 * sp;
+      pitch = DOWN + (Math.random() - 0.5) * 0.03 * sp;
+      const dist = y - LAVA_Y;
+      if ((f.audT = (f.audT || 0) - dt) <= 0) {          // 바람은 속도에, 끓는 소리는 용암까지 거리에 맞춰
+        f.audT = 0.08;
+        audio.wind(0.1 + 0.9 * sp, 0.1);
+        audio.boil(Math.max(0, Math.min(1, 1 - (dist - 1) / 14)) ** 1.5, 0.1);
+      }
+      // 안개: 내려갈수록 검붉게, 멀리까지 (용암 빛이 벽을 물들이는 게 보이게)
+      const fg = this.scene.fog; fg.near = 2 + 4 * k; fg.far = 16 + 10 * k; fg.color.setRGB(0.04 + 0.1 * k * k, 0.03 + 0.01 * k, 0.025);
+      if (f.t >= f.log) { f.log += 0.4; console.log(`[fall] t=${f.t.toFixed(2)}s camY=${y.toFixed(2)} lavaY=${LAVA_Y} dist=${dist.toFixed(2)} v=${v.toFixed(1)}`); }
+      if (f.t >= DROP) {                                 // 7. 닿는다: 주황 0.1초 번쩍 → 암전, 모든 소리 컷
+        console.log(`[fall] hit camY=${y.toFixed(2)} dist=${dist.toFixed(2)}`);
+        f.phase = 'hit'; f.t = 0;
+        audio.cutAll();
+        this.screenFlash('#ff8a1e', 1, 0.1, 0.01);
+      }
+    } else {                                             // 번쩍 뒤 암전
+      y = endY; fov = 100;
+      if (f.t >= 0.1 && !f.done) { this.pipeline.uniforms.uFade.value = 1; $('#yflash').style.opacity = '0'; f.done = true; }
+    }
+    cam.position.set(EYE.x + sx, y, EYE.z + sz);
+    cam.rotation.set(pitch, f.yaw, roll);
+    cam.fov = fov; cam.updateProjectionMatrix();
+  }
+
+  /** 게임오버 연출 뒤 방을 원래대로 (다시 하기) */
+  resetFall() {
+    this.fall = null; this.lockPitch = false;
+    this.camera.far = 14; this.camera.updateProjectionMatrix();
+    if (this._fog) { this.scene.fog.color.copy(this._fog.color); this.scene.fog.near = this._fog.near; this.scene.fog.far = this._fog.far; }
+    this.room.trapdoor.setOpen(0, true);
+    this.room.pit.showChair(false); this.room.pit.setActive(false);
+    audio.boilStop(0.01); audio.restore(); audio.ambience(true);
   }
 
   // ── 상태 → 오브젝트 동기화 ──────────────────────────────
@@ -1110,6 +1150,7 @@ export class UI3D {
     this.room.shelf.update(dt);
     this.room.phone.update(dt);
     this.room.trapdoor.update(dt);
+    this.room.pit.update(dt);
     this.pipeline.render(this.scene, this.camera, t);
   }
 
@@ -1293,9 +1334,8 @@ export class UI3D {
       retry.classList.add('pulled');
       setTimeout(() => {
         sc.classList.remove('open', 'gameover'); sc.onclick = null; this._retrying = false; document.body.classList.remove('falling');
-        this.fall = null; this.fallY = 0; this.lockPitch = false; this.setView('front', true);
+        this.resetFall(); this.setView('front', true);
         this.camera.rotation.z = 0; this.pitch = 0; this.anim = null;
-        this.room.trapdoor.setOpen(0);
         this.game.newGame();
         this.director.runIntro('short');               // 눈을 뜨는 장면부터
       }, 450);

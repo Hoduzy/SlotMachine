@@ -312,6 +312,37 @@ export function wind(level, sec = 1) {
 }
 export const windStop = (fade = 0.05) => stopLoop('wind', fade);
 
+/** 용암이 끓는 소리: 낮게 웅웅거리는 노이즈 + 불규칙하게 터지는 거품. level 0..1 까지 sec 초에 걸쳐 */
+export function boil(level, sec = 0.2) {
+  if (!ctx) return;
+  try {
+    if (!loops.boil) {
+      const g = ctx.createGain(); g.gain.value = 0;
+      const src = ctx.createBufferSource(); src.buffer = noise(); src.loop = true;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 3;
+      const am = ctx.createGain(); am.gain.value = 0.6;                          // 거품: 두 LFO 로 진폭을 불규칙하게 흔든다
+      const l1 = ctx.createOscillator(); l1.type = 'square'; l1.frequency.value = 6.3;
+      const l2 = ctx.createOscillator(); l2.type = 'sawtooth'; l2.frequency.value = 9.7;
+      const lg = ctx.createGain(); lg.gain.value = 0.35;
+      l1.connect(lg); l2.connect(lg); lg.connect(am.gain);
+      src.connect(lp); lp.connect(am); am.connect(g); g.connect(chan.sfx);
+      src.start(); l1.start(); l2.start();
+      loops.boil = { gain: g, nodes: [src, l1, l2] };
+    }
+    setLoopLevel('boil', level * 1.4, sec);
+  } catch (e) { /* 무시 */ }
+}
+export const boilStop = (fade = 0.05) => stopLoop('boil', fade);
+
+/** 모든 소리를 즉시 끊는다 (지속음·앰비언스·이미 울리는 효과음까지). restore() 로 되돌린다 */
+export function cutAll() {
+  stopAll(); stopLoop('tinnitus', 0.01); ambience(false);
+  if (ctx && master) { const t0 = ctx.currentTime; master.gain.cancelScheduledValues(t0); master.gain.setValueAtTime(0, t0); }
+}
+export function restore() {
+  if (ctx && master) { const t0 = ctx.currentTime; master.gain.cancelScheduledValues(t0); master.gain.setValueAtTime(0.5, t0); }
+}
+
 /** 귀가 먹먹한 낮은 삐— (충돌 직후) */
 export function tinnitus(sec = 3) {
   if (!ctx) return;

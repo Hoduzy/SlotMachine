@@ -2,7 +2,7 @@
 //  지하 방 조립
 //   방 한가운데 의자(눈 0,1.3,0)에서 90도씩 고개를 돌려 네 방향의 기계를 본다.
 //   정면(-Z) 슬롯머신 + 그 옆 벽 지급표 / 왼쪽(-X) ATM / 오른쪽(+X) 부적 선반 / 뒤(+Z) 탁자: 전화기·잡동사니·DUE LED
-//   모서리 벽: 배관·전선·녹물·낙서·영수증 / 발밑: 트랩도어 / 천장: 해치
+//   모서리 벽: 배관·전선·녹물·낙서·영수증 / 발밑: 바닥에 뚫린 구멍 + 트랩도어, 그 아래 수직 갱도와 용암 / 천장: 해치
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { CHARMS } from '../charms.js';
@@ -33,7 +33,7 @@ function buildShell(scene) {
   const floor = mat({ map: getTexture('floor_concrete', [4, 4]) });
   const ceil = mat({ map: getTexture('ceiling_concrete', [3, 3]), color: 0x9a9a90 });
   const P = (w, h) => new THREE.PlaneGeometry(w, h, 4, 3);
-  const f = mesh(P(ROOM.w, ROOM.d), floor, 0, 0, 0, scene); f.rotation.x = -Math.PI / 2;
+  buildFloor(scene, floor);
   const c = mesh(P(ROOM.w, ROOM.d), ceil, 0, ROOM.h, 0, scene); c.rotation.x = Math.PI / 2;
   mesh(P(ROOM.w, ROOM.h), wall, 0, ROOM.h / 2, -HD, scene);
   const back = mesh(P(ROOM.w, ROOM.h), wall2, 0, ROOM.h / 2, HD, scene); back.rotation.y = Math.PI;
@@ -48,7 +48,7 @@ function buildShell(scene) {
     const m = mat({ map: getTexture(tex), transparent: true, alphaTest: 0.08, polygonOffset: true, depthWrite: false });
     const d = mesh(new THREE.PlaneGeometry(w, h), m, x, y, z, scene); d.rotation.y = ry; return d;
   };
-  const fl = decal('stain_blot', 1.0, 1.0, 0.5, 0.003, 0.5, 0); fl.rotation.x = -Math.PI / 2;
+  const fl = decal('stain_blot', 0.8, 0.8, 1.05, 0.003, 1.0, 0); fl.rotation.x = -Math.PI / 2;
   // 네 벽 모두에 디테일 (앞 벽 좌표계를 90도씩 돌려 붙인다)
   for (let k = 0; k < 4; k++) {
     const wg = new THREE.Group(); wg.rotation.y = k * Math.PI / 2; scene.add(wg);
@@ -508,40 +508,253 @@ function buildShaft(scene) {
   return { group: g, height: H };
 }
 
-// ── 트랩도어 (발밑, 코드로 생성) ───────────────────────────
+// ── 바닥 · 트랩도어 · 수직 갱도 · 용암 ─────────────────────────
+//  바닥은 두께 SLAB 의 콘크리트 판 4조각으로, 의자 밑(방 한가운데)에 HOLE 크기의 진짜 사각 구멍이 뚫려 있다.
+//  구멍에는 해치 문짝 2개가 끼워져 있고(윗면 = 바닥 면), 그 아래로 깊이 약 30 의 수직 갱도, 맨 밑에 용암.
+//  용암·불빛·불티는 전부 월드 좌표에 고정된 오브젝트다 (카메라를 따라다니지 않는다).
+export const HOLE = 1.0;                 // 구멍 한 변
+export const SLAB = 0.3;                 // 바닥 두께
+const SHAFT_HW = 0.6;                    // 갱도 반폭 (구멍보다 살짝 넓어서, 열린 문짝이 바닥판 밑에 매달린다)
+export const LAVA_Y = -30;               // 용암 표면 높이 (월드 고정)
+
+function pixCanvas(w, h, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+  const img = x.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) { const [r, g, b, a = 255] = fn(i, y); const k = (y * w + i) * 4; img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = a; }
+  x.putImageData(img, 0, 0);
+  return [c, x];
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+function wrapTex(c, rx = 1, ry = 1) { const t = canvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return t; }
+/** 굵은 값 노이즈 (cell 픽셀 격자, 부드럽게 보간) */
+function valueNoise(w, h, cell) {
+  const gw = Math.ceil(w / cell) + 1, gh = Math.ceil(h / cell) + 1, g = [];
+  for (let i = 0; i < gw * gh; i++) g.push(Math.random());
+  const at = (x, y) => g[(y % gh) * gw + (x % gw)];
+  return (x, y) => {
+    const fx = x / cell, fy = y / cell, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx, b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+    return a + (b - a) * sy;
+  };
+}
+
+/** 구멍 단면: 위쪽 녹슨 철 앵글 테두리 + 아래 콘크리트 (32x16, 위가 바닥 면) */
+function rimTexture() {
+  const [c, x] = pixCanvas(32, 16, (i, y) => {
+    if (y < 4) { const n = rnd(-26, 26); return [112 + n, 58 + n * 0.6, 30 + n * 0.3]; }
+    const n = rnd(-16, 16); return [78 + n, 80 + n, 70 + n];
+  });
+  x.fillStyle = '#2a140a'; x.fillRect(0, 4, 32, 1);
+  x.fillStyle = '#c87a3a'; for (let i = 3; i < 32; i += 8) x.fillRect(i, 1, 1, 1);           // 리벳
+  x.fillStyle = 'rgba(70,30,12,.55)'; for (let i = 0; i < 6; i++) x.fillRect(Math.floor(rnd(0, 32)), 5, 1, Math.floor(rnd(3, 10)));   // 녹물
+  return wrapTex(c);
+}
+
+/** 갱도 벽: 녹슨 철판 + 콘크리트, 리벳, 녹물, 경고 줄무늬 한 줄 (64x256 = 폭 1.2 x 높이 4) */
+function shaftTexture() {
+  const nz = valueNoise(64, 256, 16);
+  const [c, x] = pixCanvas(64, 256, (i, y) => { const n = rnd(-14, 14) + (nz(i, y) - 0.5) * 30; return [74 + n, 76 + n, 66 + n * 0.9]; });
+  // 철판 패널
+  const plates = [[0, 8, 30, 70], [34, 30, 30, 56], [4, 150, 40, 60], [44, 176, 20, 80], [0, 220, 26, 36], [28, 96, 36, 20]];
+  for (const [px, py, pw, ph] of plates) {
+    for (let y = py; y < py + ph; y++) for (let i = px; i < px + pw; i++) {
+      const n = rnd(-22, 22) + (nz(i + 7, y + 3) - 0.5) * 50;
+      x.fillStyle = `rgb(${110 + n | 0},${58 + n * 0.55 | 0},${32 + n * 0.3 | 0})`; x.fillRect(i, y % 256, 1, 1);
+    }
+    x.fillStyle = '#22120a'; x.fillRect(px, py, pw, 1); x.fillRect(px, py + ph - 1, pw, 1); x.fillRect(px, py, 1, ph); x.fillRect(px + pw - 1, py, 1, ph);
+    x.fillStyle = '#d08848'; for (let i = px + 3; i < px + pw - 2; i += 6) { x.fillRect(i, py + 2, 1, 1); x.fillRect(i, py + ph - 3, 1, 1); }
+  }
+  // 녹물 줄기
+  for (let k = 0; k < 22; k++) { x.fillStyle = `rgba(60,26,10,${rnd(0.2, 0.5)})`; x.fillRect(Math.floor(rnd(0, 64)), Math.floor(rnd(0, 256)), 1, Math.floor(rnd(8, 40))); }
+  // 경고 줄무늬 (노랑/검정 사선)
+  for (let y = 118; y < 134; y++) for (let i = 0; i < 64; i++) { x.fillStyle = (((i + y) >> 3) & 1) ? '#c89a1c' : '#16120c'; x.fillRect(i, y, 1, 1); }
+  x.fillStyle = '#22120a'; x.fillRect(0, 117, 64, 1); x.fillRect(0, 134, 64, 1);
+  return wrapTex(c);
+}
+
+/** 용암: 주황·빨강·노랑 픽셀 노이즈 (흐르는 바탕) + 검붉은 굳은 껍질 (반대로 흐름) */
+function lavaTextures() {
+  const n1 = valueNoise(32, 32, 8), n2 = valueNoise(32, 32, 4);
+  const [a] = pixCanvas(32, 32, (i, y) => {
+    const v = n1(i, y) * 0.65 + n2(i, y) * 0.35 + rnd(-0.08, 0.08);
+    return v > 0.68 ? [255, 214, 70] : v > 0.5 ? [255, 138, 30] : v > 0.34 ? [214, 60, 20] : [130, 26, 12];
+  });
+  const n3 = valueNoise(32, 32, 8);
+  const [b] = pixCanvas(32, 32, (i, y) => { const v = n3(i, y) + rnd(-0.05, 0.05); return v < 0.3 ? [40, 10, 6, 255] : v < 0.36 ? [90, 20, 8, 255] : [0, 0, 0, 0]; });
+  return [wrapTex(a, 2, 2), wrapTex(b, 1.5, 1.5)];
+}
+
+// 바닥: 구멍 둘레 4조각 (윗면 UV 는 월드 좌표 기준이라 원래 한 장짜리 바닥과 같은 무늬)
+function buildFloor(scene, floorMat) {
+  const H = HOLE / 2;
+  const rim = mat({ map: rimTexture(), color: 0xb0a898 });
+  const under = mat({ map: getTexture('wall_concrete'), color: 0x6a6a60 });
+  const slab = (x0, x1, z0, z1) => {
+    const geo = new THREE.BoxGeometry(x1 - x0, SLAB, z1 - z0);
+    geo.translate((x0 + x1) / 2, -SLAB / 2, (z0 + z1) / 2);
+    const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      if (n.getY(i) > 0.5) uv.setXY(i, (x + HW) / ROOM.w, 1 - (z + HD) / ROOM.d);
+      else if (n.getY(i) < -0.5) uv.setXY(i, x, z);
+      else uv.setXY(i, (Math.abs(n.getX(i)) > 0.5 ? z : x) * 2, (y + SLAB) / SLAB);
+    }
+    return mesh(geo, [rim, rim, floorMat, under, rim, rim], 0, 0, 0, scene);
+  };
+  slab(-HW, HW, -HD, -H); slab(-HW, HW, H, HD);          // 앞·뒤 (전체 폭)
+  slab(-HW, -H, -H, H); slab(H, HW, -H, H);              // 좌·우 (구멍 옆)
+  // 구멍 둘레 녹슨 철 테두리 (바닥 면과 같은 높이)
+  const frameM = mat({ map: getTexture('metal_rust'), color: 0xd09a70, polygonOffset: true });
+  const strip = (w, d, x, z) => { const m = mesh(new THREE.PlaneGeometry(w, d), frameM, x, 0.001, z, scene); m.rotation.x = -Math.PI / 2; };
+  strip(HOLE + 0.12, 0.06, 0, -H - 0.03); strip(HOLE + 0.12, 0.06, 0, H + 0.03);
+  strip(0.06, HOLE, -H - 0.03, 0); strip(0.06, HOLE, H + 0.03, 0);
+}
+
+// ── 트랩도어: 구멍에 끼워진 문짝 2개. 경첩은 구멍 좌우 가장자리, 아래로 90도 넘게 젖혀진 뒤 매달려 흔들리다 멈춘다 ──
+const HINGE_IN = 0.06, LEAF_T = 0.03, OPEN_REST = Math.PI / 2, OPEN_STOP = 1.67;   // 열림: 수직(90°)에서 쉬고, 최대 약 96°에서 바닥판 단면에 부딪힌다
 function buildTrapdoor(scene) {
   const g = new THREE.Group();
-  g.position.set(0, 0, 0);                          // 눈 바로 아래 발밑
   scene.add(g);
-  const plate = mat({ map: getTexture('floor_plate', [1, 1]), color: 0x8a8070 });
-  const frameM = mat({ map: getTexture('metal_rust'), color: 0x6a5040 });
-  const S = 1.0;
-  // 아래 구멍 (열렸을 때 보이는 암흑)
-  const pit = mesh(B(S, 0.02, S), mat({ basic: true, color: 0x000000 }), 0, -0.02, -0.05, g);
-  // 프레임
-  mesh(B(S + 0.08, 0.02, 0.04), frameM, 0, 0.006, -0.05 - S / 2 - 0.02, g);
-  mesh(B(S + 0.08, 0.02, 0.04), frameM, 0, 0.006, -0.05 + S / 2 + 0.02, g);
-  mesh(B(0.04, 0.02, S), frameM, -S / 2 - 0.02, 0.006, -0.05, g);
-  mesh(B(0.04, 0.02, S), frameM, S / 2 + 0.02, 0.006, -0.05, g);
-  // 두 짝 (경첩 = 좌우 바깥쪽)
+  const H = HOLE / 2, L = H - HINGE_IN;
+  const top = mat({ map: getTexture('floor_plate', [1, 1]), color: 0xffffff });
+  const bottom = mat({ map: getTexture('metal_dark'), color: 0x5a5650 });
+  const edge = mat({ map: getTexture('metal_rust'), color: 0x6a5040 });
+  const frameM = mat({ map: getTexture('metal_rust'), color: 0x7a5a44 });
+  const dark = mat({ color: 0x14120e, polygonOffset: true });
   const leaves = [];
   for (const side of [-1, 1]) {
+    // 경첩 쪽 철 프레임 (구멍 안쪽 HINGE_IN 폭, 윗면 = 바닥 면)
+    mesh(B(HINGE_IN, 0.05, HOLE), frameM, side * (H - HINGE_IN / 2), -0.025, 0, g);
+    const knuckle = mesh(new THREE.CylinderGeometry(0.016, 0.016, HOLE - 0.1, 6), edge, side * L, -0.012, 0, g); knuckle.rotation.x = Math.PI / 2;
     const hinge = new THREE.Group();
-    hinge.position.set(side * S / 2, 0.004, -0.05);
+    hinge.position.set(side * L, 0, 0);
     g.add(hinge);
-    const leaf = mesh(B(S / 2 - 0.005, 0.015, S - 0.01), plate, -side * (S / 4), 0, 0, hinge);
-    mesh(B(0.12, 0.02, 0.03), frameM, -side * (S / 2 - 0.08), 0.012, 0, hinge); // 손잡이
+    mesh(B(L, LEAF_T, HOLE - 0.006), [edge, edge, top, bottom, edge, edge], -side * L / 2, -LEAF_T / 2, 0, hinge);
+    const seam = mesh(new THREE.PlaneGeometry(0.012, HOLE - 0.006), dark, -side * (L - 0.006), 0.001, 0, hinge); seam.rotation.x = -Math.PI / 2;   // 두 문짝이 맞닿는 틈
+    const grip = mesh(new THREE.PlaneGeometry(0.1, 0.035), dark, -side * (L - 0.07), 0.001, 0, hinge); grip.rotation.x = -Math.PI / 2;   // 손잡이 홈
+    for (const z of [-0.36, 0.36]) mesh(B(0.12, 0.006, 0.03), edge, -side * 0.06, 0.001, z, hinge);       // 경첩 날개판
     leaves.push({ hinge, side });
   }
-  let open = 0, target = 0;
+  let a = 0, w = 0, target = 0;
+  const apply = () => { for (const l of leaves) l.hinge.rotation.z = l.side * a; };
   return {
     group: g,
-    setOpen(v) { target = v; },
-    get openAmount() { return open; },
+    /** v: 0 닫힘 … 1 완전히 열림(매달림). instant 면 즉시 */
+    setOpen(v, instant = false) { target = v * OPEN_REST; if (instant) { a = target; w = 0; apply(); } },
+    get openAmount() { return a / OPEN_REST; },
     update(dt) {
-      open += (target - open) * Math.min(1, dt * (target > open ? 9 : 4));
-      for (const l of leaves) l.hinge.rotation.z = l.side * -open * 1.75;
-      pit.visible = open > 0.01;
+      const steps = Math.ceil(dt / 0.008), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        if (target > a + 1e-4 || a > 1e-4) {
+          const K = target > 0.5 ? 70 : 120, C = target > 0.5 ? 2.4 : 22;         // 열릴 땐 중력처럼 덜컥 젖혀지고(감쇠 약), 닫힐 땐 그냥 닫힌다
+          w += (K * (target - a) - C * w) * h;
+          a += w * h;
+          if (a > OPEN_STOP) { a = OPEN_STOP; w = -w * 0.45; }                    // 바닥판 단면에 부딪혀 튕긴다
+          if (a < 0) { a = 0; w = 0; }
+        }
+      }
+      apply();
+    },
+  };
+}
+
+// ── 수직 갱도 + 용암 + 불티 + 함께 떨어지는 의자 ──────────────
+function buildPit(scene) {
+  const g = new THREE.Group();
+  scene.add(g);
+  const top = -SLAB, bot = LAVA_Y - 0.6, Hh = top - bot, W = SHAFT_HW * 2;
+  const wallTex = shaftTexture(); wallTex.repeat.set(1, Hh / 4);
+  const wallM = mat({ map: wallTex, color: 0xb4ae9e, emissive: 0x6a665c, emissiveMap: wallTex });   // 아주 약한 자체 밝기 (빛이 없어도 벽이 지나가는 게 보이게)
+  const P = () => new THREE.PlaneGeometry(W, Hh, 1, Math.round(Hh));
+  const cy = (top + bot) / 2;
+  const w0 = mesh(P(), wallM, 0, cy, -SHAFT_HW, g);
+  const w1 = mesh(P(), wallM, 0, cy, SHAFT_HW, g); w1.rotation.y = Math.PI;
+  const w2 = mesh(P(), wallM, -SHAFT_HW, cy, 0, g); w2.rotation.y = Math.PI / 2;
+  const w3 = mesh(P(), wallM, SHAFT_HW, cy, 0, g); w3.rotation.y = -Math.PI / 2;
+  w1.material = w2.material = w3.material = wallM;
+  // 배관: 모서리 세로 배관 2줄 + 군데군데 가로 배관·철골 띠 (떨어질 때 위로 휙휙 지나간다)
+  const pipe = mat({ map: getTexture('metal_rust'), color: 0x8a6a50 });
+  const steel = mat({ map: getTexture('metal_dark'), color: 0x6a645a });
+  for (const [x, z, r] of [[-SHAFT_HW + 0.07, -SHAFT_HW + 0.07, 0.04], [SHAFT_HW - 0.06, SHAFT_HW - 0.08, 0.03]]) mesh(new THREE.CylinderGeometry(r, r, Hh, 6), pipe, x, cy, z, g);
+  for (let i = 0, y = -1.6; y > LAVA_Y + 1.5; i++, y -= 2.3 + (i % 3) * 0.4) {
+    const k = i % 4, ry = k * Math.PI / 2;
+    const holder = new THREE.Group(); holder.position.y = y; holder.rotation.y = ry; g.add(holder);
+    if (i % 2 === 0) { const p = mesh(new THREE.CylinderGeometry(0.03, 0.03, W, 6), pipe, 0, 0, -SHAFT_HW + 0.05, holder); p.rotation.z = Math.PI / 2; }
+    else mesh(B(W, 0.07, 0.05), steel, 0, 0, -SHAFT_HW + 0.025, holder);
+    if (i % 3 === 1) mesh(B(0.08, 0.16, 0.12), steel, (i % 2 ? 0.3 : -0.3), -0.05, -SHAFT_HW + 0.06, holder);     // 배관 받침
+  }
+  // 용암 (자체 발광 · 조명/안개 무시 · 월드 고정)
+  const [lt, ct] = lavaTextures();
+  //  알파 0 = "빛나는 픽셀" 마커: 후처리의 팔레트·밝기 제한을 건너뛰고 주변으로 번진다 (LED 글자와 같은 경로)
+  const lavaM = new THREE.ShaderMaterial({
+    uniforms: { map: { value: lt }, crust: { value: ct }, uOff: { value: new THREE.Vector4() }, uGain: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform sampler2D crust; uniform vec4 uOff; uniform float uGain; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(map, vUv * 2.0 + uOff.xy).rgb;
+        vec4 k = texture2D(crust, vUv * 1.5 + uOff.zw);
+        if (k.a > 0.5) c = k.rgb;
+        gl_FragColor = vec4(c * uGain, 0.0);
+      }`,
+    blending: THREE.NoBlending,
+  });
+  const lava = mesh(new THREE.PlaneGeometry(W + 0.2, W + 0.2), lavaM, 0, LAVA_Y, 0, g); lava.rotation.x = -Math.PI / 2;
+  // 아래에서 올라오는 주황 불빛: 갱도 벽 아랫부분만 붉게 (위로 갈수록 사라짐)
+  const light = new THREE.PointLight(0xff5a18, 9, 15, 1.1);
+  light.position.set(0, LAVA_Y + 0.8, 0);
+  g.add(light);
+  // 불티: 아래에서 위로 떠오른다
+  const N = 110, pos = new Float32Array(N * 3), spd = new Float32Array(N), ph = new Float32Array(N);
+  const seed = (i, anywhere) => {
+    pos[i * 3] = rnd(-0.5, 0.5); pos[i * 3 + 2] = rnd(-0.5, 0.5);
+    pos[i * 3 + 1] = anywhere ? rnd(LAVA_Y, -1) : LAVA_Y + rnd(0, 0.5);
+    spd[i] = rnd(1.2, 3.5); ph[i] = rnd(0, 6.28);
+  };
+  for (let i = 0; i < N; i++) seed(i, true);
+  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const bri = new Float32Array(N); for (let i = 0; i < N; i++) bri[i] = rnd(0.5, 1);
+  eg.setAttribute('bri', new THREE.BufferAttribute(bri, 1));
+  const embers = new THREE.Points(eg, new THREE.ShaderMaterial({         // 1~3 픽셀 크기의 빛나는 점 (가까울수록 크게)
+    vertexShader: 'attribute float bri; varying float vB; void main() { vB = bri; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(2.4 / max(0.05, -mv.z), 1.0, 3.0); }',
+    fragmentShader: 'varying float vB; void main() { gl_FragColor = vec4(mix(vec3(0.85, 0.22, 0.03), vec3(1.0, 0.62, 0.12), vB), 0.0); }',
+    blending: THREE.NoBlending,
+  }));
+  embers.frustumCulled = false;
+  g.add(embers);
+  // 의자: 평소엔 시점을 가려서 안 그리고, 게임오버 때만 보인다. 해치가 열리면 같이 떨어진다
+  const chair = prop('chair', 0.92, 'olive');
+  chair.position.set(0, 0, 0.16); chair.visible = false;
+  scene.add(chair);
+  const cs = { on: false, v: 0, w: 0, drift: 0 };
+  let t = 0, active = false;
+  return {
+    group: g, lava, light, chair,
+    /** 게임오버 연출 중에만 불티를 움직인다 */
+    setActive(on) { active = on; },
+    showChair(on) { chair.visible = on; if (!on) { cs.on = false; chair.position.set(0, 0, 0.16); chair.rotation.set(0, 0, 0); } },
+    dropChair() { cs.on = true; cs.v = 0; cs.w = rnd(2.5, 3.5); cs.drift = rnd(-0.12, 0.12); },
+    update(dt) {
+      t += dt;
+      lavaM.uniforms.uOff.value.set((t * 0.11) % 1, (t * 0.05) % 1, (-t * 0.07 + 1) % 1, (t * 0.03) % 1);   // 용암이 흐른다 (껍질은 반대로)
+      lavaM.uniforms.uGain.value = 0.92 + Math.sin(t * 5.1) * 0.06;
+      light.intensity = 9 + Math.sin(t * 7.3) * 0.8 + Math.sin(t * 13.1) * 0.5;
+      if (active) {
+        for (let i = 0; i < N; i++) {
+          pos[i * 3 + 1] += spd[i] * dt;
+          pos[i * 3] += Math.sin(t * 2 + ph[i]) * 0.12 * dt;
+          if (pos[i * 3 + 1] > -0.6) seed(i, false);
+        }
+        eg.attributes.position.needsUpdate = true;
+      }
+      if (cs.on) {
+        cs.v += 15 * dt;
+        chair.position.y -= cs.v * dt;
+        chair.position.x += cs.drift * dt; chair.position.z += (0 - chair.position.z) * Math.min(1, dt * 1.5);
+        chair.rotation.x += cs.w * dt; chair.rotation.z += cs.w * 0.4 * dt;
+        if (chair.position.y < LAVA_Y + 0.2) { cs.on = false; chair.visible = false; }   // 용암에 삼켜진다
+      }
     },
   };
 }
@@ -573,6 +786,7 @@ export function buildRoom(scene) {
   const phone = buildPhone(scene, table.group, table.top);
   const paytable = buildPaytable(scene, new THREE.Vector3(-0.78, 1.42, -HD + 0.004));                  // 슬롯머신 바로 옆(왼쪽) 벽의 지급표 종이
   const trapdoor = buildTrapdoor(scene);
+  const pit = buildPit(scene);
   const hatch = buildCeilingHatch(scene);
   const shaft = buildShaft(scene);
   const clutter = buildClutter(scene);
@@ -585,5 +799,5 @@ export function buildRoom(scene) {
     return targets.filter(t => t.userData.action === action && t.visible);
   };
   const focus = { machine: machine.group, atm: atm.group, phone: phone.group, shelf: shelf.group };
-  return { light, machine, atm, shelf, phone, table, paytable, trapdoor, hatch, shaft, clutter, targets, focus, meshesFor };
+  return { light, machine, atm, shelf, phone, table, paytable, trapdoor, pit, hatch, shaft, clutter, targets, focus, meshesFor };
 }

@@ -170,7 +170,6 @@
   .go-retry { margin-top: 26px; color: var(--led); font-size: 32px; letter-spacing: 8px; animation: goblink 1s steps(2) infinite; cursor: pointer; padding: 12px; }
   .go-retry.pulled { animation: none; color: #fff4b8; }
   @keyframes goblink { 50% { opacity: .1; } }
-  #ledDot { position: fixed; z-index: 15; display: none; pointer-events: none; transform: translate(-50%, -50%); background: #ff8a1e; box-shadow: 0 0 10px 3px #ff8a1ebb; }
   .go-deadline { color: #d9822b; font-size: 32px; margin: 4px 0 16px; letter-spacing: 2px; }
   /* 부적 설명 카드: 화면 아래쪽의 낡은 종이 쪽지 */
   #card { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%) rotate(-.6deg); width: min(92vw, 460px); z-index: 11; display: none;
@@ -222,7 +221,6 @@
 <button id="skip" aria-label="길게 눌러 건너뛰기"><div id="skip-fill"></div><span>SKIP &gt;&gt;</span></button>
 
 <div id="panel" class="overlay"><div class="card" id="panel-body"></div></div>
-<div id="ledDot"></div>
 <div id="screen" class="overlay"><div class="card" id="screen-body"></div></div>
 <div id="fallback"><p>3D(WebGL)를 시작할 수 없습니다.<br><a href="2d.html" style="color:#ff8a1e">2D 화면으로 플레이</a></p></div>
 
