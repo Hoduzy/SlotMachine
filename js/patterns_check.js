@@ -8,14 +8,14 @@ export const CASES = [
   ['3) 한 줄 3개 → 가로만', `L B K L B\nB K L B K\nL C C C B`, ['h']],
   ['4) X자 대각 두 개 → 둘 다', `C L C B K\nL C L G 7\nC L C K B`, ['d', 'd']],
   ['5) 지상 모양 → 지상만', `L B C L B\nK C L C K\nC C C C C`, ['ground']],
-  ['6) 15칸 같음 → 잭팟만', `G G G G G\nG G G G G\nG G G G G`, ['jackpot']],
+  ['6) 15칸 같음 → 잭팟 + 안에 든 모든 패턴(잭팟 보너스: 포함 규칙 미적용)', `G G G G G\nG G G G G\nG G G G G`, 'ALL'],
 ];
 export function runChecks(log = console.log) {
   let ok = true;
   for (const [name, g, want] of CASES) {
     const r = evaluate(grid(g));
     const got = r.wins.map(w => w.type);
-    const pass = JSON.stringify(got) === JSON.stringify(want);
+    const pass = want === 'ALL' ? (r.jackpot && new Set(got).size === 11 && r.gross === 6 * 81) : JSON.stringify(got) === JSON.stringify(want);
     ok = ok && pass;
     log(`${pass ? 'OK  ' : 'FAIL'} ${name}  → ${r.wins.map(w => `${w.name}(×${w.mult}=${w.amount})`).join(', ') || '없음'}`);
   }

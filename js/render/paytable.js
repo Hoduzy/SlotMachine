@@ -160,6 +160,12 @@ export function drawInk(ctx, data) {
   ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, fy, 2, 1);
   drawPixelKorean(ctx, '당첨금 = 심볼 가치 \u00d7 패턴 배수', M, fy + 5, 12, INK);
   drawPixelKorean(ctx, '높은 패턴에 포함된 낮은 패턴은 계산하지 않음', M, fy + 21, 12, INK);
+  {                                                                         // 행운 규칙 한 줄: 종이 폭에 맞게 글자 크기를 줄여서
+    const line = 'LUCK N = 같은 심볼 최소 N칸 / LUCK 15 = 잭팟', mc = document.createElement('canvas').getContext('2d');
+    let size = 12;
+    for (; size > 8; size--) { mc.font = `bold ${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`; if (mc.measureText(line).width + 2 <= CW - 2 * M) break; }
+    drawPixelKorean(ctx, line, M, fy + 37, size, INK);
+  }
 
   // 인쇄가 고르지 않은 느낌: 잉크 픽셀 일부를 옅게
   const img = ctx.getImageData(0, 0, CW, CH), d = img.data, r = rng(3);

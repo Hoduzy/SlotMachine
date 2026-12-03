@@ -2,7 +2,7 @@
 //  슬롯 엔진 — 순수 함수 (DOM/Three.js 의존 없음, node 테스트 가능)
 //  grid[row][col], row 0 = 위, col 0 = 왼쪽
 // ─────────────────────────────────────────────────────────────
-import { ROWS, COLS, SYMBOLS, SYMBOL_IDS, SKULL_BUST, SKULL_HALF } from './config.js';
+import { ROWS, COLS, SYMBOLS, SYMBOL_IDS, SKULL_BUST, SKULL_HALF, LUCK_MAX } from './config.js';
 import { PATTERNS } from './patterns.js';
 
 /** 기본 수정치 (부적/거래 없음) */
@@ -12,6 +12,7 @@ export function defaultMods() {
     weightBonus: {},              // { gem: +5, ... }
     patternMult: Object.fromEntries(PATTERNS.map(p => [p.id, p.mult])),   // { h: 1, v: 1, ..., jackpot: 10 } — 부적/거래가 여기를 고친다
     globalMult: 1,
+    luckSymbolMult: {},            // 금 간 주사위: { seven: 3, gem: 3 } — 행운 심볼을 뽑을 때 가중치 배수
     toothPerSkull: 0,
   };
 }
@@ -43,6 +44,34 @@ export function rollGrid(weights, rng = Math.random) {
   return g;
 }
 
+/**
+ * 행운 적용: 이미 굴린 15칸 중 무작위 luck 칸을 "행운 심볼" 하나로 덮어쓴다.
+ *  · 행운 심볼 = 해골을 뺀 심볼 중에서 기존 가중치로 하나 (금 간 주사위는 mult 로 가중치 배수)
+ *  · 원래 그 심볼이던 칸이 섞여 있으면 같은 심볼이 luck 개보다 많아질 수 있다.
+ *  · 덮어쓴 칸은 해골이 될 수 없다. luck 15 면 15칸이 전부 같아져서 잭팟.
+ *  · avoidCol0: 유리 눈으로 1열을 미리 보여 준 스핀은 1열을 건드리지 않는다 (가능한 만큼)
+ * 반환: { grid(새 배열), symbol, cells: [[r,c]...] }
+ */
+export function applyLuck(grid, luck, weights, rng = Math.random, { mult = {}, avoidCol0 = false } = {}) {
+  const n = Math.max(0, Math.min(LUCK_MAX, Math.floor(luck)));
+  const out = grid.map(r => r.slice());
+  if (n <= 0) return { grid: out, symbol: null, cells: [] };
+  const w = { ...weights, skull: 0 };
+  for (const id of Object.keys(mult)) if (id !== 'skull' && w[id] != null) w[id] *= mult[id];
+  const symbol = rollSymbol(w, rng);
+  let pool = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) pool.push([r, c]);
+  if (avoidCol0 && n <= ROWS * (COLS - 1)) pool = pool.filter(([, c]) => c !== 0);
+  const cells = [];
+  for (let i = 0; i < n; i++) {                               // 부분 피셔–예이츠
+    const j = i + Math.floor(rng() * (pool.length - i));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+    cells.push(pool[i]);
+  }
+  for (const [r, c] of cells) out[r][c] = symbol;
+  return { grid: out, symbol, cells };
+}
+
 export function symbolValue(sym, mods) {
   return SYMBOLS[sym].value + ((mods.symbolBonus && mods.symbolBonus[sym]) || 0);
 }
@@ -63,7 +92,9 @@ export function evaluate(grid, mods = defaultMods()) {
       if (cells.every(([r, c]) => grid[r][c] === s)) found.push({ pi, p, cells, symbol: s, set: new Set(cells.map(([r, c]) => r * COLS + c)) });
     }
   });
-  const kept = found.filter(m => !found.some(o => o.pi > m.pi && o.symbol === m.symbol && m.cells.every(([r, c]) => o.set.has(r * COLS + c))));
+  // 잭팟(15칸 전부 같음)이면 포함 규칙을 쓰지 않고, 그 안에 들어 있는 모든 패턴(모든 위치)을 전부 계산해서 더한다.
+  const isJackpot = found.some(m => m.p.id === 'jackpot');
+  const kept = isJackpot ? found : found.filter(m => !found.some(o => o.pi > m.pi && o.symbol === m.symbol && m.cells.every(([r, c]) => o.set.has(r * COLS + c))));
 
   const wins = [];
   for (const m of kept) {

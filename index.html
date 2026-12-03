@@ -88,6 +88,8 @@
   /* 연출 오버레이: 분홍 글씨 + 빨강 외곽선 */
   #stars { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; image-rendering: pixelated; z-index: 4; }
   /* 글씨 모양을 따라가는 외곽선(0 blur 그림자 8방향)과 좁은 글로우만. 배경 사각형 발광·stroke/paint-order 는 쓰지 않는다 */
+  .luckpop { position: fixed; transform: translate(-50%, -50%); color: #ff9a2a; font: 900 30px/1 monospace; text-shadow: 2px 2px 0 #3a0e00, -1px -1px 0 #3a0e00; pointer-events: none; z-index: 30; animation: luckrise .85s ease-out forwards; }
+  @keyframes luckrise { 0% { transform: translate(-50%, -30%) scale(.6); opacity: 0 } 15% { transform: translate(-50%, -60%) scale(1.25); opacity: 1 } 100% { transform: translate(-50%, -190%) scale(1); opacity: 0 } }
   .pinktext { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); color: #e8231c; white-space: nowrap; text-align: center; background: none;
     font-family: "Arial Rounded MT Bold", "Hiragino Maru Gothic ProN", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; font-weight: 900; letter-spacing: 1px; font-size: 56px;
     pointer-events: none; opacity: 0; z-index: 6;

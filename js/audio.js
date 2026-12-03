@@ -59,6 +59,8 @@ const SYNTH = {
     noiseBurst(0.35, 500, 0.5);
   },
   buzz:    () => { tone(118, { dur: 0.14, type: 'sawtooth', vol: 0.12 }); tone(236, { dur: 0.06, type: 'square', vol: 0.06, delay: 0.02 }); noiseBurst(0.04, 3000, 0.15); },   // 형광등 지직
+  zzit:    () => { tone(90, { dur: 0.22, type: 'sawtooth', vol: 0.16, slide: 1.8 }); tone(1400, { dur: 0.05, type: 'square', vol: 0.09, delay: 0.03 }); tone(900, { dur: 0.05, type: 'square', vol: 0.08, delay: 0.09 }); noiseBurst(0.18, 4200, 0.28); },   // 지직 (자발적 행운)
+  luckup:  ({ step = 0 }) => { const f = 880 * Math.pow(2, step * 2 / 12); tone(f, { dur: 0.07, type: 'square', vol: 0.07 }); tone(f * 2, { dur: 0.08, type: 'triangle', vol: 0.06, delay: 0.05 }); },
   click:   () => { noiseBurst(0.03, 2500, 0.3); tone(900, { dur: 0.02, type: 'square', vol: 0.08 }); },
   boot:    ({ step = 0 }) => { const f = 660 * Math.pow(2, step * 4 / 12); tone(f, { dur: 0.09, type: 'square', vol: 0.12 }); tone(f * 1.5, { dur: 0.12, type: 'square', vol: 0.1, delay: 0.09 }); },
   clank:   () => { noiseBurst(0.25, 700, 0.6); tone(90, { dur: 0.3, type: 'square', vol: 0.25, slide: 0.6 }); tone(180, { dur: 0.15, type: 'square', vol: 0.15, delay: 0.05 }); },   // 해치 덜컥
@@ -208,6 +210,23 @@ export function hum(on) {
     o.start(); trem.start(); vib.start();
     loops.hum = { gain: g, nodes: [o, trem, vib] };
     setLoopLevel('hum', 0.07, 0.4);
+  } catch (e) { /* 무시 */ }
+}
+
+/** 행운 10 이상 스핀 동안 기계에서 나는 낮은 웅웅 소리 */
+export function luckHum(on) {
+  if (!ctx) return;
+  try {
+    if (!on) return stopLoop('luckhum', 0.4);
+    if (loops.luckhum) return;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 48;
+    const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 96.7;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
+    const g = ctx.createGain(); g.gain.value = 0;
+    o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(master);
+    o.start(); o2.start();
+    loops.luckhum = { gain: g, nodes: [o, o2] };
+    setLoopLevel('luckhum', 0.09, 0.5);
   } catch (e) { /* 무시 */ }
 }
 

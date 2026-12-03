@@ -20,6 +20,12 @@ export const SYMBOL_IDS = Object.keys(SYMBOLS);
 
 // 패턴 정의(모양·배수·등급)는 patterns.js 의 데이터 표 하나에서 관리한다.
 
+// 행운(LUCK): 0~15 정수. 스핀마다 (기본 + 부적 + 자발적)을 더해 15로 자른다.
+export const LUCK_MAX = 15;
+export const LUCK_BASE_MAX = 2;          // 기본 행운: 라운드 시작 때 0~2 무작위, 그 라운드 동안 유지
+export const LUCK_VOLUNTARY = 0.08;      // 레버를 당길 때마다 8% 로 자발적 행운 발동 (녹슨 편자 하나당 +8%p)
+export const LUCK_VOLUNTARY_MIN = 3, LUCK_VOLUNTARY_MAX = 8;   // 발동하면 이번 스핀에만 +3~+8
+
 export const SKULL_BUST = 3;   // 이 개수 이상이면 그 스핀 당첨금 0
 export const SKULL_HALF = 5;   // 이 개수 이상이면 지갑 절반 손실
 

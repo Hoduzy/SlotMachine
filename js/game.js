@@ -18,11 +18,11 @@
 // ─────────────────────────────────────────────────────────────
 import {
   ROWS, COLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt, MAX_CHARMS, SHOP_SLOTS,
-  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, SETTLE_SECONDS, SETTLE_FINE, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
+  REFRESH_BASE, PHONE_OFFERS, SAVE_VERSION, LUCK_MAX, LUCK_BASE_MAX, LUCK_VOLUNTARY, LUCK_VOLUNTARY_MIN, LUCK_VOLUNTARY_MAX, SETTLE_SECONDS, SETTLE_FINE, AGAIN_BASE, AGAIN_METRONOME, AGAIN_MULT, AGAIN_MAX,
 } from './config.js';
 import { CHARMS, CHARM_IDS } from './charms.js';
 import { DEALS, DEAL_MAP, dealText } from './deals.js';
-import { defaultMods, buildWeights, rollGrid, evaluate, anticipation, skullChance } from './slot.js';
+import { defaultMods, buildWeights, rollGrid, applyLuck, evaluate, anticipation, skullChance } from './slot.js';
 
 function freshDealMods() {
   return {
@@ -52,6 +52,8 @@ function freshState() {
     voodooUses: 0,
     peek: null,               // 유리 눈으로 미리 굴려둔 다음 그리드
     forced: null,             // 디버그용 강제 그리드
+    forcedLuck: null,         // 디버그용: 다음 스핀의 행운을 이 값으로 고정
+    luckBase: 0,              // 기본 행운 (라운드 시작 때 0~2, 그 라운드 동안 유지)
     mods: freshDealMods(),    // 전화 거래로 쌓인 영구 수정치
     deals: [],                // 받아들인 거래 id 목록
     phoneOffers: null,        // 전화 받았을 때 제시된 거래 id 3개
@@ -64,8 +66,9 @@ function freshState() {
 }
 
 export class Game {
-  constructor({ rng = Math.random, storage = null } = {}) {
+  constructor({ rng = Math.random, luckRng = Math.random, storage = null } = {}) {
     this.rng = rng;
+    this.luckRng = luckRng;     // 행운 관련 난수는 따로 (그리드 난수열을 건드리지 않게)
     this.storage = storage;
     this.listeners = {};
     this.state = null;
@@ -126,6 +129,8 @@ export class Game {
     pm.jackpot = (pm.jackpot + d.jackpotBonus) * Math.pow(2, n('lottery'));   // 구멍 난 복권: 잭팟 패턴 배수 ×2
     m.globalMult = d.globalMult;
     m.toothPerSkull = 3 * n('tooth') + d.toothBonus;
+    m.weightBonus.skull = (m.weightBonus.skull || 0) + 2 * n('cathair');             // 검은 고양이 털(저주): 해골 가중치 +2
+    if (n('dice')) m.luckSymbolMult = { seven: Math.pow(3, n('dice')), gem: Math.pow(3, n('dice')) };   // 금 간 주사위
     return m;
   }
   weights() { return buildWeights(this.computeMods().weightBonus); }
@@ -181,6 +186,8 @@ export class Game {
     if (!opt) return false;
     s.spinsLeft = opt.spins;
     s.wallet += opt.coins + opt.capCoins;
+    s.luckBase = Math.floor(this.luckRng() * (LUCK_BASE_MAX + 1));          // 기본 행운 0~2, 이 라운드 동안 유지
+    s.charms.forEach(c => { if (c.id === 'redstone') c.used = false; });    // 빨간 반짝이 돌: 라운드당 1회
     s.eyeUses = this.count('eye');
     s.voodooUses = this.count('voodoo');
     s.peek = null;
@@ -191,6 +198,38 @@ export class Game {
     this.commit('roundStart', opt);
     return true;
   }
+
+  // ── 행운 ────────────────────────────────────────────────
+  /** 항상 발동하는 부적의 행운 (네잎 클로버 +1, 검은 고양이 털 +3) */
+  alwaysLuck() { return this.count('clover') * 1 + this.count('cathair') * 3; }
+  /** 레버를 당기기 전에 이미 확정된 행운 = 기본 + 항상 발동 부적 */
+  confirmedLuck() { return Math.min(LUCK_MAX, (this.state ? this.state.luckBase : 0) + this.alwaysLuck()); }
+  /** 자발적 행운 확률 (녹슨 편자 하나당 +8%p) */
+  voluntaryChance() { return Math.min(1, LUCK_VOLUNTARY * (1 + this.count('horseshoe'))); }
+  /**
+   * 레버를 당긴 순간의 행운 계산. 확률형 부적과 자발적 행운을 여기서 굴린다.
+   * source: 'lever' | 'button'.  반환 { base, always, extras:[{uid,id,add}], voluntary, total, withered:[uid], extraSpins }
+   */
+  rollLuck(source = 'lever') {
+    const s = this.state, lr = this.luckRng;
+    const base = s.luckBase, always = this.alwaysLuck();
+    const extras = [], withered = []; let extraSpins = 0;
+    for (const c of s.charms) {
+      if (c.id === 'palm' && s.spinsLeft === 1) extras.push({ uid: c.uid, id: c.id, add: 7 });                         // 라운드 마지막 스핀
+      else if (c.id === 'redstone' && source === 'button' && !c.used) { c.used = true; extras.push({ uid: c.uid, id: c.id, add: 4 }); }
+      else if (c.id === 'fakecoin' && lr() < 0.10) { extras.push({ uid: c.uid, id: c.id, add: 4 }); extraSpins++; }
+      else if (c.id === 'chili' && lr() < 0.15) {
+        extras.push({ uid: c.uid, id: c.id, add: 7 }); c.fired = (c.fired || 0) + 1;
+        if (c.fired >= 9) withered.push(c.uid);                                                                       // 9번 발동하면 시들어서 파괴
+      }
+    }
+    let voluntary = 0;
+    if (lr() < this.voluntaryChance()) voluntary = LUCK_VOLUNTARY_MIN + Math.floor(lr() * (LUCK_VOLUNTARY_MAX - LUCK_VOLUNTARY_MIN + 1));
+    const total = Math.min(LUCK_MAX, base + always + extras.reduce((a, e) => a + e.add, 0) + voluntary);
+    return { base, always, extras, voluntary, total, withered, extraSpins };
+  }
+  /** 디버그: 다음 스핀의 행운을 n 으로 고정 */
+  forceNextLuck(n) { this.state.forcedLuck = n == null ? null : Math.max(0, Math.min(LUCK_MAX, Math.floor(n))); }
 
   // ── 스핀 ────────────────────────────────────────────────
   canSpin() { const s = this.state; return s.phase === 'spin' && s.spinsLeft > 0; }
@@ -212,12 +251,25 @@ export class Game {
   /** 디버그/테스트용: 다음 스핀 결과 고정 */
   forceNextGrid(grid) { this.state.forced = grid.map(r => r.slice()); this.state.peek = null; }
 
-  spin() {
+  spin(source = 'lever') {
     const s = this.state;
     if (!this.canSpin()) return null;
-    const grid = s.peek || s.forced || rollGrid(this.weights(), this.rng);
-    s.peek = null; s.forced = null;
+    const mods0 = this.computeMods(), weights0 = buildWeights(mods0.weightBonus);
+    // 행운: 강제 그리드(디버그)에는 적용하지 않는다. 강제 행운(forceNextLuck)이 있으면 그 값으로.
+    let luck = null;
+    if (s.forcedLuck != null) luck = { base: s.luckBase, always: this.alwaysLuck(), extras: [], voluntary: 0, total: s.forcedLuck, withered: [], extraSpins: 0, forced: true };
+    else if (!s.forced) luck = this.rollLuck(source);
+    const hadPeek = !!s.peek;
+    let grid = s.peek || s.forced || rollGrid(weights0, this.rng);
+    let luckInfo = null;
+    if (luck && luck.total > 0) {
+      const r = applyLuck(grid, luck.total, weights0, this.luckRng, { mult: mods0.luckSymbolMult, avoidCol0: hadPeek });
+      grid = r.grid; luckInfo = { ...luck, symbol: r.symbol, cells: r.cells };
+    } else if (luck) luckInfo = { ...luck, symbol: null, cells: [] };
+    s.peek = null; s.forced = null; s.forcedLuck = null;
     s.spinsLeft--;
+    if (luck && luck.extraSpins) { s.spinsLeft += luck.extraSpins; this.log(`가짜 동전: 남은 스핀 +${luck.extraSpins}`, 'good'); }
+    if (luck && luck.withered.length) for (const uid of luck.withered) { const i = s.charms.findIndex(c => c.uid === uid); if (i >= 0) { s.charms.splice(i, 1); this.log('풋고추가 시들어서 부서졌다.', 'bad'); } }
     s.stats.spins++;
 
     const ev = evaluate(grid, this.computeMods());
@@ -255,7 +307,7 @@ export class Game {
     const result = {
       ...ev, wins: evaluations.flatMap(e => e.wins), baseWins: ev.wins, evaluations, againCount: evaluations.length - 1,
       patternTotal, gross: payout, payout, protectedByVoodoo, lost, keyTicket, walletBefore, walletAfter: s.wallet,
-      anticipation: anticipation(grid), spinsLeft: s.spinsLeft,
+      anticipation: anticipation(grid), spinsLeft: s.spinsLeft, luck: luckInfo,
     };
     s.lastResult = result;
     if (s.spinsLeft === 0) s.roundOver = true;

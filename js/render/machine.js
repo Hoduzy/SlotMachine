@@ -15,7 +15,7 @@ import { ROWS, COLS, SYMBOL_IDS } from '../config.js';
 import { getSymbolIcon, getCharmIcon, ICON_SIZE } from '../icons.js';
 import { mat, ps1ify, screenMat, FLAG_CAP } from './ps1.js';
 import { getTexture, canvasTexture } from './textures.js';
-import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG } from './led.js';
+import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG, LABEL } from './led.js';
 import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum, textWidth } from './pixfont.js';
 import { makeDisplay } from './display.js';
 import { drawCoin, coinWidth } from '../coin.js';
@@ -179,9 +179,13 @@ export class ReelScreen {
     this.shape = null;              // { canvas, t, dur }
     this.fx = new FxLayer();        // 당첨금 팝업 · 다시! 카운터 · 최종 합계 — 릴 텍스처와 별도의 위 레이어 (칸의 심볼은 절대 바뀌지 않는다)
     this.shower = new CoinShower({ x0: GX0, y0: GY0, x1: GX1, y1: GY1 });   // 잭팟 코인 쏟아짐 (릴 창 안쪽에서만)
+    this.luckT = new Map();         // "r,c" -> 남은 시간 (행운으로 덮어쓴 칸이 0.15초 살짝 밝아짐)
     this.t = 0;
     this.dirty = true;
   }
+
+  /** 행운으로 바뀐 칸: 멈추는 순간 0.15초만 살짝 밝아진다 (주황 테두리 없음 — 당첨 표시와 구분) */
+  luckFlash(cells) { for (const [r, c] of cells) this.luckT.set(r + ',' + c, 0.15); this.dirty = true; }
 
   setGrid(grid) { this.grid = grid.map(r => r.slice()); this.dirty = true; }
   setMode(mode, data) { if (mode !== 'reels' && mode !== this.mode) this.fx.clear(); this.mode = mode; if (mode === 'choose') this.options = data; if (mode === 'shop') this.message = data; this.dirty = true; }
@@ -204,7 +208,7 @@ export class ReelScreen {
   setSlow(c) { this.cols[c].speed = 150; this.tenseCol = c; }
 
   // ── 당첨 연출 API ────────────────────────────────────────
-  clearFx() { this.pulse = false; this.chase = 0; this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; this.shower.stop(); }
+  clearFx() { this.luckT.clear(); this.pulse = false; this.chase = 0; this.cellBorders.clear(); this.shape = null; this.fx.clear(); this.skullHits = null; this.shower.stop(); }
   startShower(stage) { this.shower.start(stage); this.dirty = true; }
   clearBorders() { this.cellBorders.clear(); this.shape = null; }
   setAgain(n) { this.fx.setAgain(n); }
@@ -266,6 +270,7 @@ export class ReelScreen {
       } else if (col.bounce > 0.3) { col.bounce *= Math.pow(0.002, dt); any = true; }
       else col.bounce = 0;
     }
+    if (this.luckT.size) { for (const [k, v] of this.luckT) { if (v - dt <= 0) this.luckT.delete(k); else this.luckT.set(k, v - dt); } any = true; }
     if (this.shape) { this.shape.t += dt; if (this.shape.t >= this.shape.dur) this.shape = null; any = true; }
     this.shower.update(dt); if (this.shower.active) any = true;
     this.fx.update(dt);
@@ -312,6 +317,10 @@ export class ReelScreen {
         }
       }
       x.restore();
+      if (this.luckT.size && !col.spinning) for (let r = 0; r < ROWS; r++) {
+        const lt = this.luckT.get(r + ',' + c);
+        if (lt) { x.save(); x.globalCompositeOperation = 'lighter'; x.fillStyle = `rgba(255,236,210,${(0.1 + 0.3 * lt / 0.15).toFixed(3)})`; x.fillRect(cx, GY0 + r * CELL, CELL, CELL); x.restore(); }
+      }
       for (let r = 0; r < ROWS; r++) if (this.skullHits && this.skullHits.has(r + ',' + c) && blink) frameRect(x, cx, GY0 + r * CELL, CELL, CELL, 3, '#ff2a1a');
       if (this.tenseCol === c && blink) frameRect(x, cx, GY0, CELL, H, 2, '#ff2a1a');
       if (c === 0 && this.peekCol && !col.spinning) frameRect(x, cx, GY0, CELL, H, 2, '#5ad0b8');
@@ -454,6 +463,56 @@ class MachineLED {
   }
 }
 
+// ── LUCK 칸 ─────────────────────────────────────────────────
+// 88x24. "LUCK" 라벨 + 2자리 7세그. 레버 전엔 확정 행운(기본+상시 부적), 당길 때 확률 부적·자발적 행운이 확정되면 빠르게 카운트업하며 반짝인다.
+class LuckLED {
+  constructor() {
+    this.d = makeDisplay(88, 24, 0.34, 0.34 * 24 / 88);
+    this.value = 0; this.target = 0; this.acc = 0; this.step = 0.06; this.spark = 0; this.t = 0; this.onTick = null; this.draw();
+  }
+  setPower(on) { this.d.meshes[1].visible = on; }
+  /** 즉시 표시 */
+  setValue(n) { n = Math.max(0, Math.min(15, Math.round(n))); this.target = n; if (n !== this.value) { this.value = n; this.draw(); } }
+  /** 현재 값에서 n 까지 한 칸씩 빠르게 올린다 (오르는 동안 반짝) */
+  countTo(n, step = 0.06) { this.target = Math.max(0, Math.min(15, Math.round(n))); this.step = step; this.spark = Math.max(this.spark, 0.5); }
+  sparkle(sec = 0.5) { this.spark = Math.max(this.spark, sec); }
+  get counting() { return this.value !== this.target; }
+  update(dt) {
+    this.t += dt;
+    let redraw = false;
+    if (this.value !== this.target) {
+      this.acc += dt;
+      while (this.acc >= this.step && this.value !== this.target) { this.acc -= this.step; this.value += Math.sign(this.target - this.value); redraw = true; if (this.onTick) this.onTick(this.value); }
+      this.spark = Math.max(this.spark, 0.25);
+    }
+    if (this.spark > 0) { this.spark -= dt; redraw = true; }
+    if (redraw) this.draw();
+  }
+  draw() {
+    const { bg, fg } = this.d;
+    this.d.clear(LED_BG);
+    drawText(bg.ctx, 'LUCK', 4, 5, 2, LABEL);
+    const hot = this.spark > 0 && Math.floor(this.t * 20) % 3 === 0;
+    drawSegTextLayers(bg.ctx, fg.ctx, padNum(this.value, 2), 56, 3, 12, 18, 3, 3, hot);
+    if (this.spark > 0) {                                      // 반짝이는 점들
+      for (let i = 0; i < 7; i++) {
+        fg.ctx.fillStyle = Math.random() < 0.5 ? '#ffd060' : LED_ON;
+        const x = 52 + Math.floor(Math.random() * 34), y = 1 + Math.floor(Math.random() * 22);
+        fg.ctx.fillRect(x, y, 1 + (Math.random() < 0.3 ? 1 : 0), 1);
+      }
+    }
+    this.d.flush();
+  }
+}
+
+let _orange = null;
+function orangeTex() {                       // 부적 명판 번쩍임용 단색 (후처리 제외라 주황이 그대로 보인다)
+  if (_orange) return _orange;
+  const c = document.createElement('canvas'); c.width = c.height = 1;
+  c.getContext('2d').fillStyle = '#ff7a1a'; c.getContext('2d').fillRect(0, 0, 1, 1);
+  return (_orange = canvasTexture(c));
+}
+
 function stripeTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 32;
@@ -509,6 +568,9 @@ export function buildSlotMachine() {
   const led = new MachineLED();
   led.d.group.position.set(0, 1.8, 0.168);
   g.add(led.d.group);
+  const luck = new LuckLED();
+  luck.d.group.position.set(0, 1.585, 0.146);
+  g.add(luck.d.group);
 
   // 빨간 버튼 (경고 줄무늬 테두리)
   const stripes = mat({ map: stripeTexture() });
@@ -534,7 +596,9 @@ export function buildSlotMachine() {
     const p = add(new THREE.PlaneGeometry(0.1, 0.1), m, px, 0.985, 0.156);
     p.userData.action = 'charm:' + i;
     targets.push(p);
-    plaques.push({ canvas: c, tex, mesh: p, id: null });
+    const glow = add(new THREE.PlaneGeometry(0.11, 0.11), screenMat(orangeTex()), px, 0.985, 0.1552);
+    glow.visible = false;
+    plaques.push({ canvas: c, tex, mesh: p, id: null, glow, flash: 0 });
   }
   function setCharms(charms) {
     plaques.forEach((pl, i) => {
@@ -602,7 +666,8 @@ export function buildSlotMachine() {
   let pressT = 0;
   function update(dt) {
     screen.update(dt);
-    led.update(dt);
+    led.update(dt); luck.update(dt);
+    for (const pl of plaques) if (pl.flash > 0) { pl.flash -= dt; pl.glow.visible = pl.flash > 0 && (pl.flash > 0.12 ? Math.floor(pl.flash * 14) % 4 !== 3 : false); }
     if (lever.pulling > 0) { lever.pulling -= dt; lever.angle += (1.25 - lever.angle) * Math.min(1, dt * 30); }
     else { const k = 120, d = 9; lever.vel += (-k * lever.angle - d * lever.vel) * dt; lever.angle += lever.vel * dt; }
     leverPivot.rotation.x = lever.angle;
@@ -656,9 +721,13 @@ export function buildSlotMachine() {
   }
 
   return {
-    group: g, targets, screen, led, glow, setCharms, spawnCoins, update, setStage, setContinue, setScreenGain, cellWorld,
+    group: g, targets, screen, led, luck, glow, setCharms, spawnCoins, update, setStage, setContinue, setScreenGain, cellWorld,
     pullLever() { lever.pulling = 0.14; lever.vel = 0; },
     pressButton() { pressT = 0.15; },
+    flashPlaque(i, sec = 0.8) { if (plaques[i]) plaques[i].flash = sec; },
+    plaqueWorld(i) { return g.localToWorld(new THREE.Vector3(-0.325 + i * 0.13, 0.985 + 0.07, 0.16)); },
+    luckWorld() { return g.localToWorld(new THREE.Vector3(0.1, 1.585, 0.16)); },
+    leverWorld() { return g.localToWorld(new THREE.Vector3(0.47, 1.25, 0.12)); },
     plaques,
   };
 }

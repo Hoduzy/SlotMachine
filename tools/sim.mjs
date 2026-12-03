@@ -1,4 +1,5 @@
-// node tools/sim.mjs [판수] [기한번호(0=첫 기한)]
-import { simulate } from '../js/sim.js';
+// node tools/sim.mjs [판수] [기한번호]   |   node tools/sim.mjs luck [판수]  (행운별 평균 수익)
+import { simulate, simulateLuck } from '../js/sim.js';
+if (process.argv[2] === 'luck') { simulateLuck([0, 4, 8, 12, 15], Number(process.argv[3]) || 10000); process.exit(0); }
 const runs = Number(process.argv[2]) || 10000, idx = Number(process.argv[3]) || 0;
 simulate(runs, idx);

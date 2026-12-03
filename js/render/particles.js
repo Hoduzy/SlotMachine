@@ -79,6 +79,16 @@ export class ParticleLayer {
         m: spark ? (0.6 + Math.random() * 1.0) : (Math.random() < 0.25 ? 1.5 : 1) });
     }
   }
+  /** 주황·노랑 불꽃만 (짧게 튀고 사라짐) — 자발적 행운의 "지직" 불꽃 */
+  sparks(origins, n, power = 1) {
+    const k = this.H / 820;
+    for (let i = 0; i < n; i++) {
+      const o = origins[(Math.random() * origins.length) | 0];
+      const a = Math.random() * Math.PI * 2, sp = (120 + Math.random() * 520) * k * power;
+      this._push({ x: o[0] + (Math.random() - 0.5) * 16 * k, y: o[1] + (Math.random() - 0.5) * 16 * k, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60 * k, g: 900 * k, spark: true,
+        frame: 0, spin: 0, col: Math.random() < 0.7 ? 4 : 6, m: 0.5 + Math.random() * 0.9, life: 0.25 + Math.random() * 0.4 });
+    }
+  }
   /** 위에서 비처럼 쏟아짐 */
   rain(n) {
     const k = this.H / 820;
@@ -95,6 +105,7 @@ export class ParticleLayer {
     const keep = [];
     for (const p of this.list) {
       p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.frame += p.spin * dt;
+      if (p.life != null && (p.life -= dt) <= 0) continue;
       const h = (p.spark ? 3 : COIN_H * 0.5) * ps * p.m;
       if (p.y - h > H) continue;                                                    // 화면 아래 밖으로 사라짐
       keep.push(p);
@@ -108,7 +119,7 @@ export class ParticleLayer {
       const w = p.spark ? 3 * ps * p.m : FRAME_W * u, h = p.spark ? 3 * ps * p.m : COIN_H * u;
       pos[i * 2] = Math.round(p.x); pos[i * 2 + 1] = Math.round(p.y);
       size[i * 2] = w; size[i * 2 + 1] = h;
-      const fade = Math.max(0, Math.min(1, (H - p.y) / (H * 0.16)));               // 화면 아래 끝 근처에서 서서히 투명
+      const fade = Math.max(0, Math.min(1, (H - p.y) / (H * 0.16))) * (p.life != null ? Math.min(1, p.life / 0.15) : 1);               // 화면 아래 끝 근처에서 서서히 투명
       info[i * 2] = p.spark ? p.col : ((Math.floor(p.frame) % FRAMES) + FRAMES) % FRAMES; info[i * 2 + 1] = fade;
     }
     this.aPos.needsUpdate = this.aSize.needsUpdate = this.aInfo.needsUpdate = true;

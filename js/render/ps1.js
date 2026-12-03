@@ -133,6 +133,9 @@ uniform float uRoomCap;
 uniform float uExposure;
 uniform sampler2D tMask;      // 상호작용 외곽선용 실루엣 마스크 (선택된 오브젝트 = 흰색)
 uniform float uOutlineOn;
+uniform float uHeat;          // 행운 10+ 열기 왜곡 세기 (0~1)
+uniform vec2 uHeatC;          // 왜곡 중심 (uv)
+uniform float uHeatR;         // 왜곡 반경 (세로 길이 비율)
 uniform vec3 uOutlineCol;
 uniform float uPulse;
 varying vec2 vUv;
@@ -158,7 +161,15 @@ void main() {
   vec2 px = floor(vUv * uRes);
   vec2 uv = (px + 0.5) / uRes;
   vec2 tx = 1.0 / uRes;
-  vec4 s = texture2D(tDiffuse, uv);
+  vec2 wob = vec2(0.0);                  // 열기 왜곡: 기계 주변만 가로로 출렁이는 정수 픽셀 단위 흔들림 (아지랑이)
+  if (uHeat > 0.001) {
+    float asp = uRes.x / uRes.y;
+    float m = smoothstep(uHeatR, uHeatR * 0.4, distance(uv * vec2(asp, 1.0), uHeatC * vec2(asp, 1.0)));
+    float sx = sin(px.y * 0.42 + uTime * 9.0) + 0.6 * sin(px.y * 0.17 - uTime * 5.0);
+    float sy = 0.5 * sin(px.x * 0.31 + uTime * 7.0);
+    wob = floor(vec2(sx, sy) * 1.7 * uHeat * m + 0.5) * tx;
+  }
+  vec4 s = texture2D(tDiffuse, uv + wob);
   vec3 c = pow(max(s.rgb, 0.0), vec3(1.0 / 2.2));        // linear → sRGB
   bool txt = s.a < 0.25;                 // 글자 획
   bool capped = !txt && s.a < 0.75;      // 화면 요소 (밝기 제한)
@@ -241,6 +252,7 @@ export class PS1Pipeline {
       uTint: { value: new THREE.Vector3(0.6, 0.05, 0.03) },
       uTintAmt: { value: 0 },
       uFade: { value: 0 },
+      uHeat: { value: 0 }, uHeatC: { value: new THREE.Vector2(0.5, 0.5) }, uHeatR: { value: 0.5 },
       uNoise: { value: 0.035 },
       uPalLuma: { value: PALETTE.map(h => { const v = hexToVec3(h); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; }) },
       uCap: { value: CAP_RATIO * (() => { const v = hexToVec3(LED_ON); return 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; })() },
@@ -283,6 +295,7 @@ export class PS1Pipeline {
     this.uniforms.uOutlineOn.value = next.size ? 1 : 0;
   }
 
+  setHeat(amt, cx = 0.5, cy = 0.5, r = 0.5) { this.uniforms.uHeat.value = amt; this.uniforms.uHeatC.value.set(cx, cy); this.uniforms.uHeatR.value = r; }
   setTint(r, g, b, amt) { this.uniforms.uTint.value.set(r, g, b); this.uniforms.uTintAmt.value = amt; }
 
   render(scene, camera, time) {

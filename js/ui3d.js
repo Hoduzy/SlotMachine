@@ -62,6 +62,7 @@ export class UI3D {
     this.fountain = 0; this.beatT = null; this._fountainAcc = 0;
     this.stage = { level: 0, ratio: 0, done: false };
     this.flickRate = 1; this.tickAcc = 0; this.lastSettleSec = null; this._real = performance.now(); this._forced = null; this._refreshArm = 0;   // 정산 단계
+    this.charmView = null; this.luckBusy = false; this.heat = 0; this.heatOn = false;      // 행운 연출: 스핀 직전 부적 목록 / 열기 왜곡
     this.zoomed = false; this.zoomK = 0; this.zoomPose = null;     // 지급표 확대 시점
     this.hover = null; this.press = null; this.outlineKey = ''; this.outlineN = 0;
     this.cine = null; this.hintOverride = null;          // 타이틀·오프닝 연출 (js/intro.js)
@@ -425,13 +426,20 @@ export class UI3D {
     if (this.view !== 'front') this.setView('front');                        // 머신 쪽으로
     await sleep(160);
     const peeked = !!s.peek;
-    const res = g.spin();
+    const preCharms = s.charms.map(c => ({ ...c }));                      // 스핀 중 부서지는 부적(풋고추)도 연출 끝까지 명판에 보이게
+    this.charmView = preCharms; this.luckBusy = true;
+    this.machine.luck.setValue(g.confirmedLuck());
+    const res = g.spin(source);
     this.display = { wallet: res.walletBefore };
     this.sync();
     this.screen.peekCol = null;
     this.screen.tenseCol = -1;
     this.screen.startSpin(peeked);
-    await sleep(520);
+    const L = res.luck;
+    this.heatOn = !!L && L.total >= 10; if (this.heatOn) audio.luckHum(true);
+    const t0 = performance.now();
+    if (L) await this.luckReveal(L, preCharms);
+    await sleep(Math.max(0, 520 - (performance.now() - t0)));
     for (let c = 0; c < COLS; c++) {
       if (c === 0 && peeked) continue;
       const last = c === COLS - 1;
@@ -441,9 +449,12 @@ export class UI3D {
         await sleep(1500);
       }
       this.screen.stopColumn(c, res.grid.map(r => r[c]), last && res.anticipation);
+      if (L && L.cells.length) this.screen.luckFlash(L.cells.filter(([, cc]) => cc === c));      // 행운으로 덮어쓴 칸: 멈출 때 0.15초 살짝 밝게
       this.screen.tenseCol = -1;
       await sleep(last ? 260 : 190);
     }
+    this.heatOn = false; audio.luckHum(false);
+    this.charmView = null; this.luckBusy = false;
     await this.presentResult(res);
     this.display = null;
     this.busy = false;
@@ -454,6 +465,46 @@ export class UI3D {
       await sleep(600);
       g.endRound();
     }
+  }
+
+  /** 월드 좌표 → 화면 픽셀 */
+  worldToScreen(v) { this.camera.updateMatrixWorld(true); const p = v.clone().project(this.camera); return [(p.x + 1) / 2 * window.innerWidth, (1 - p.y) / 2 * window.innerHeight]; }
+  /** "+N" 숫자가 월드 위치에서 떠올랐다 사라진다 (행운이 오르는 것을 보여주는 팝업) */
+  luckPop(text, world) {
+    const [x, y] = this.worldToScreen(world);
+    const d = el('div', 'luckpop', text); d.style.left = x + 'px'; d.style.top = y + 'px';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 900);
+  }
+  /**
+   * 레버를 당긴 직후: 자발적 행운(8%) → 확률형 부적 순서로 확정을 보여준다.
+   * LUCK 숫자가 빠르게 올라가며 반짝이고, 발동한 부적 명판은 주황으로 번쩍 + "+N" 팝업. 자발적이면 레버·기계에서 주황 불꽃 + "지직".
+   */
+  async luckReveal(L, pre) {
+    const m = this.machine, led = m.luck;
+    let cur = Math.min(15, L.base + L.always);
+    led.setValue(cur);
+    if (L.voluntary) {
+      audio.play('zzit');
+      const org = [this.worldToScreen(m.leverWorld()), this.worldToScreen(m.luckWorld()), ...this.cellsToScreen([[0, 0], [0, 4], [1, 2], [2, 0], [2, 4]])];
+      this.particles.sparks(org, 70, 1.2);
+      setTimeout(() => this.particles.sparks(org, 40, 1), 120);
+      this.screenFlash('#ff8a1e', 0.16, 0.02, 0.2);
+      this.luckPop('+' + L.voluntary, m.luckWorld());
+      cur = Math.min(15, cur + L.voluntary); led.countTo(cur, 0.05);
+      await sleep(340);
+    }
+    let k = 0;
+    for (const e of L.extras) {
+      const idx = pre.findIndex(c => c.uid === e.uid);
+      if (idx >= 0) { m.flashPlaque(idx, 0.9); this.luckPop('+' + e.add, m.plaqueWorld(idx)); }
+      audio.play('luckup', { step: k++ });
+      cur = Math.min(15, cur + e.add); led.countTo(cur, 0.05);
+      await sleep(300);
+    }
+    if (led.counting || led.value !== L.total) led.countTo(L.total, 0.04);
+    for (let i = 0; i < 20 && led.counting; i++) await sleep(40);
+    if (L.withered && L.withered.length) this.say('풋고추가 시들어서 부서졌다.', 'bad');
+    if (L.extraSpins) this.say(`가짜 동전이 굴러 나왔다. 남은 스핀 +${L.extraSpins}`, 'good');
   }
 
   // ── 결과 연출 ────────────────────────────────────────────
@@ -471,24 +522,27 @@ export class UI3D {
     if (!nullified) {
       for (const ev of res.evaluations) {
         if (ev.k > 0) await this.againBeat(ev.k);
-        for (const w of ev.wins) {
+        const rapidSet = ev.wins.length > 1 && ev.wins.some(w => w.type === 'jackpot');       // 잭팟 보너스: 낮은 패턴은 종류별로 묶어 빠르게, 잭팟은 마지막에
+        const beatList = rapidSet ? this.groupRapid(ev.wins) : ev.wins;
+        for (const w of beatList) {
+          const rapid = !!w._all;
           // 패턴 하나: 음(뒤로 갈수록 높아짐) → 테두리 번쩍 + 반투명 주황 도형 + 칸 위에 이름 → 잠시 뒤 당첨금이 떠오름
           const tier = w.tier || 1, anchor = this.patternAnchor(w.cells);
           audio.play('pattern', { step: idx });
-          reel.showShape(w, 0.55); reel.addBorder(w);
+          if (rapid) { for (const x of w._all) reel.addBorder(x); } else { reel.showShape(w, 0.55); reel.addBorder(w); }
           // 코인 파티클(화면 아래로 떨어지는 쪽): 뒤쪽 패턴일수록 크게 — 지그·재그 20개, 지상·천상·눈 40개 + 약한 흔들림. 나머지는 당첨금 비례(5~19, 잭팟은 5~250)
           const prop = 5 + 150 * w.amount / debt;
           const count = tier === 4 ? 20 : tier === 5 ? 40 : tier === 6 ? prop : Math.min(19, prop);
           this.particles.burst(this.cellsToScreen(w.cells), count, 1 + Math.min(0.6, w.amount / debt) + (tier >= 4 ? 0.2 : 0));
           if (tier === 5) this.shake(0.012, 0.35);
           this.clink(Math.min(4, 1 + Math.floor(w.amount / debt * 8) + (tier >= 4 ? 1 : 0)));
-          await sleep(tier === 5 ? 340 : 230);
+          await sleep(rapid ? 70 : tier === 5 ? 340 : 230);
           reel.popup('+' + fmtNum(w.amount), anchor);
           cum += w.amount; shown += w.amount; this.display.wallet = shown; this.updateHud();
           await this.bumpStage(cum / debt);
           if (w.type === 'jackpot') this.jackpotScene();
           idx++;
-          await sleep(Math.max(360, 700 * Math.pow(0.92, idx)) * (this.stage.level >= 4 ? 0.8 : 1));   // 이어질수록 간격이 조금씩 짧아진다
+          await sleep(rapid ? 110 : Math.max(360, 700 * Math.pow(0.92, idx)) * (this.stage.level >= 4 ? 0.8 : 1));   // 이어질수록 간격이 조금씩 짧아진다
         }
       }
     }
@@ -519,6 +573,19 @@ export class UI3D {
     } else { this.endStageFx(); if (!res.skulls || !nullified) this.say('꽝.'); }
     await sleep(this.stage.level >= 2 ? 1000 : 250);
     this.hideStageText();
+  }
+
+  /** 같은 종류 패턴을 하나로 묶는다 (낮은 티어부터, 잭팟은 맨 마지막). 묶음의 cells 는 합집합, amount 는 합계 */
+  groupRapid(wins) {
+    const jack = wins.filter(w => w.type === 'jackpot'), rest = wins.filter(w => w.type !== 'jackpot');
+    const by = new Map();
+    for (const w of rest) { if (!by.has(w.type)) by.set(w.type, []); by.get(w.type).push(w); }
+    const groups = [...by.values()].sort((a, b) => (a[0].tier || 1) - (b[0].tier || 1)).map(list => {
+      const seen = new Set(), cells = [];
+      for (const w of list) for (const c of w.cells) { const k = c[0] + ',' + c[1]; if (!seen.has(k)) { seen.add(k); cells.push(c); } }
+      return { ...list[0], cells, amount: list.reduce((a, w) => a + w.amount, 0), _all: list };
+    });
+    return [...groups, ...jack];
   }
 
   /** "다시!" — 큰 글씨 + 그리드 가운데 반복 횟수 카운터, 모든 패턴 테두리를 지우고 다시 보여준다 */
@@ -626,6 +693,16 @@ export class UI3D {
     return this.doSpin('button');
   }
 
+  /** 개발용: 다음 스핀의 행운을 n(0~15)으로 강제하고 스핀. 콘솔에서 forceLuck(15) = 잭팟 */
+  forceLuck(n = 15) {
+    const g = this.game, s = g.state; if (!s) return;
+    if (this.view !== 'front') this.setView('front', true);
+    s.charms = s.charms.filter(c => c.id !== 'gear'); s.phase = 'spin'; s.spinsLeft = Math.max(2, s.spinsLeft); s.roundOver = false;
+    s.deposited = 0; s.wallet = Math.max(s.wallet, 10); s.debt = Math.max(s.debt, 400);
+    g.forceNextLuck(n); g.commit();
+    return this.doSpin('lever');
+  }
+
   /** 개발용: 패턴 하나를 강제로 발동 (콘솔에서 forcePattern('ground') / forcePattern('ground', 'seven', 2) 는 빚 대비 200% → 5단계). id: h v d hl hxl zig zag ground sky eye jackpot */
   forcePattern(id = 'ground', symbol = 'seven', ratio = 0.05) {
     const g = this.game, s = g.state, p = PATTERN_MAP[id]; if (!s || !p) return;
@@ -719,7 +796,8 @@ export class UI3D {
     const wallet = this.display ? this.display.wallet : s.wallet;
     this.machine.led.setSpins(s.spinsLeft);
     this.machine.led.setSkull(g.bustChance());          // 부적/거래로 가중치가 바뀌면 즉시 갱신
-    this.machine.setCharms(s.charms);
+    this.machine.setCharms(this.charmView || s.charms);
+    if (!this.luckBusy) this.machine.luck.setValue(g.confirmedLuck());          // 레버 전: 확정 행운(기본 + 상시 부적)
     if (!this.busy && !this.cine) {
       if (s.phase === 'choose') this.screen.setMode('choose', g.roundOptions());
       else if (s.phase === 'shop') this.screen.setMode('shop', [`ROUND ${s.round - 1 || ROUNDS_PER_DEADLINE} DONE`, 'PULL LEVER']);
@@ -898,6 +976,11 @@ export class UI3D {
     this.particles.update(dt);
     if (this.fountain > 0) { this._fountainAcc += dt; while (this._fountainAcc > 0.045 && this.fountain > 0) { this._fountainAcc -= 0.045; const n = Math.min(this.fountain, 4); this.fountain -= n; this.particles.burst(this.cellsToScreen([[1, 1], [1, 2], [1, 3]]), n, 1.1); if (Math.random() < 0.4) this.clink(1); } }
     this.machine.update(dt);
+    {                                                                         // 행운 10+ : 기계 주변 열기 왜곡 (스핀 동안만, 부드럽게 켜고 끔)
+      this.heat += ((this.heatOn ? 1 : 0) - this.heat) * Math.min(1, dt * 4);
+      if (this.heat > 0.01) { const [hx, hy] = this.worldToScreen(this.machine.group.localToWorld(new THREE.Vector3(0, 1.2, 0.15))); this.pipeline.setHeat(this.heat, hx / window.innerWidth, 1 - hy / window.innerHeight, 0.42); }
+      else this.pipeline.setHeat(0);
+    }
     {                                                                         // 코인 쏟아지는 소리: 연출 동안 이어서, 음높이 랜덤, 초당 최대 개수 제한
       const inten = this.screen.shower.intensity;
       this.showerSnd = (this.showerSnd || 0) - dt;

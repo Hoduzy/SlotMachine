@@ -117,14 +117,18 @@ test('눈 ×8 (가운데만 빈 10칸)', () => {
   assert.deepEqual(eye.wins.map(w => [w.type, w.amount, w.cells.length]), [['eye', 2 * 8, 10]]);
 });
 
-test('잭팟 ×10: 15칸이 같으면 잭팟만 계산', () => {
+test('잭팟 보너스: 15칸이 같으면 포함 규칙 없이 안에 든 모든 패턴을 전부 계산', () => {
   const r = evaluate(grid(`
     B B B B B
     B B B B B
     B B B B B`));
   assert.equal(r.jackpot, true);
-  assert.deepEqual(r.wins.map(w => [w.type, w.amount]), [['jackpot', 4 * 10]]);
-  assert.equal(r.gross, 40);
+  const by = {}; r.wins.forEach(w => { by[w.type] = (by[w.type] || 0) + 1; });
+  assert.deepEqual(by, { h: 9, v: 5, d: 6, hl: 6, hxl: 3, zig: 1, zag: 1, ground: 1, sky: 1, eye: 1, jackpot: 1 });
+  // 종 4 × (가로 9×1 + 세로 5×1 + 대각 6×1 + 가로-L 6×2 + 가로-XL 3×3 + 지그 4 + 재그 4 + 지상 7 + 천상 7 + 눈 8 + 잭팟 10)
+  assert.equal(r.gross, 4 * (9 + 5 + 6 + 12 + 9 + 4 + 4 + 7 + 7 + 8 + 10));
+  assert.deepEqual(r.wins.map(w => w.type).slice(0, 3), ['h', 'h', 'h']);        // 낮은 패턴부터
+  assert.equal(r.wins[r.wins.length - 1].type, 'jackpot');                        // 마지막이 잭팟
 });
 
 test('서로 포함 관계가 아닌 패턴은 모두 계산 (가로 줄 + 세로 줄)', () => {
@@ -557,4 +561,81 @@ test('패턴 데이터 표: 11종, 순서/배수/칸 수', async () => {
   assert.deepEqual(PATTERNS.map(p => [p.id, p.mult, p.cells.length, p.placements.length]), [
     ['h', 1, 3, 9], ['v', 1, 3, 5], ['d', 1, 3, 6], ['hl', 2, 4, 6], ['hxl', 3, 5, 3], ['zig', 4, 5, 1], ['zag', 4, 5, 1],
     ['ground', 7, 8, 1], ['sky', 7, 8, 1], ['eye', 8, 10, 1], ['jackpot', 10, 15, 1]]);
+});
+
+// ── 행운 ─────────────────────────────────────────────────
+import { applyLuck } from '../js/slot.js';
+import { SYMBOL_IDS } from '../js/config.js';
+function lseq(...v) { let i = 0; return () => (i < v.length ? v[i++] : 0.5); }
+
+test('행운 덮어쓰기: N칸이 같은 심볼, 해골이 행운 심볼이 되지 않고 덮어쓴 칸에는 해골이 없다', () => {
+  const w = buildWeights();
+  for (let t = 0; t < 300; t++) {
+    const base = rollGrid(w);
+    for (const N of [0, 1, 4, 8, 12, 15]) {
+      const r = applyLuck(base, N, w, Math.random);
+      assert.equal(r.cells.length, N);
+      assert.equal(new Set(r.cells.map(c => c.join())).size, N);            // 서로 다른 칸
+      if (N) { assert.notEqual(r.symbol, 'skull'); r.cells.forEach(([y, x]) => assert.equal(r.grid[y][x], r.symbol)); }
+      const same = r.grid.flat().filter(s => s === r.symbol).length;
+      assert.ok(same >= N);                                                   // 원래 그 심볼이던 칸이 섞이면 N보다 많을 수 있다
+    }
+  }
+  const j = evaluate(applyLuck(rollGrid(w), 15, w).grid);
+  assert.equal(j.jackpot, true);                                              // 행운 15 = 잭팟 확정
+});
+
+test('금 간 주사위: 행운 심볼 가중치 세븐·보석 ×3', () => {
+  const w = buildWeights(); let n = 0, hit = 0;
+  for (let i = 0; i < 4000; i++) { const r = applyLuck(rollGrid(w), 1, w, Math.random, { mult: { seven: 3, gem: 3 } }); n++; if (r.symbol === 'seven' || r.symbol === 'gem') hit++; }
+  assert.ok(hit / n > 0.30 && hit / n < 0.42, 'ratio ' + hit / n);          // 기본 16/97 ≈ 16.5% → (48)/(129) ≈ 37%
+});
+
+test('행운 계산: 기본 + 항상 발동 부적 + 확률형 부적 + 자발적, 15 상한', () => {
+  const g = new Game({ rng: seeded(1), luckRng: () => 0.99 }); g.newGame();                  // 확률 전부 실패
+  g.state.luckBase = 2;
+  assert.equal(g.confirmedLuck(), 2);
+  g.addCharm('clover'); g.addCharm('cathair');
+  assert.equal(g.confirmedLuck(), 2 + 1 + 3);
+  assert.equal(g.computeMods().weightBonus.skull, 2);                         // 검은 고양이 털: 해골 가중치 +2
+  g.chooseRound('many'); g.state.luckBase = 2;
+  const r = g.rollLuck('lever');
+  assert.equal(r.total, 6); assert.equal(r.voluntary, 0);
+  // 항상 발동 합이 15 를 넘어도 자른다
+  for (let i = 0; i < 4; i++) g.state.charms.push({ uid: 900 + i, id: 'cathair' });
+  assert.equal(g.rollLuck('lever').total, 15);
+});
+
+test('행운 부적: 손바닥(마지막 스핀 +7) / 빨간 돌(버튼, 라운드당 1회 +4) / 가짜 동전(+4, 스핀 +1) / 풋고추(+7, 9번 후 파괴) / 편자(16%)', () => {
+  const g = new Game({ rng: seeded(1), luckRng: () => 0.01 }); g.newGame(); g.chooseRound('many');   // 0.01 → 확률 전부 성공
+  g.state.luckBase = 0;
+  ['palm', 'redstone', 'fakecoin', 'chili'].forEach(id => g.addCharm(id));
+  g.state.spinsLeft = 3;
+  let r = g.rollLuck('button');                                              // 마지막 스핀 아님: 손바닥 X
+  assert.deepEqual(r.extras.map(e => [e.id, e.add]), [['redstone', 4], ['fakecoin', 4], ['chili', 7]]);
+  assert.equal(r.extraSpins, 1);
+  assert.equal(r.voluntary, 3 + Math.floor(0.01 * 6));                        // 자발적: 0.01 < 8%
+  r = g.rollLuck('button');                                                  // 빨간 돌은 라운드당 1회
+  assert.equal(r.extras.some(e => e.id === 'redstone'), false);
+  r = g.rollLuck('lever'); assert.equal(r.extras.some(e => e.id === 'redstone'), false);
+  g.state.spinsLeft = 1;
+  assert.equal(g.rollLuck('lever').extras.some(e => e.id === 'palm'), true);  // 라운드 마지막 스핀
+  const chili = g.state.charms.find(c => c.id === 'chili'); chili.fired = 8;
+  assert.deepEqual(g.rollLuck('lever').withered, [chili.uid]);                // 9번째 발동 → 시듦
+  const h = new Game({ rng: seeded(1) }); h.newGame();
+  assert.equal(h.voluntaryChance(), 0.08); h.addCharm('horseshoe');
+  assert.equal(h.voluntaryChance(), 0.16);
+});
+
+test('스핀에 행운 적용: 강제 행운 15 → 잭팟, 풋고추는 9번 발동 후 파괴, 가짜 동전은 스핀 +1', () => {
+  const g = new Game({ rng: seeded(2), luckRng: lseq() }); g.newGame(); g.chooseRound('many');
+  g.forceNextLuck(15);
+  const r = g.spin();
+  assert.equal(r.jackpot, true); assert.equal(r.luck.total, 15); assert.equal(r.luck.cells.length, 15);
+  const k = new Game({ rng: seeded(2), luckRng: () => 0.01 }); k.newGame(); k.chooseRound('many');
+  k.addCharm('chili'); k.state.charms[0].fired = 8;
+  const before = k.state.spinsLeft; k.spin();
+  assert.equal(k.state.charms.length, 0); assert.equal(k.state.spinsLeft, before - 1);
+  const f = new Game({ rng: seeded(2), luckRng: () => 0.01 }); f.newGame(); f.chooseRound('many'); f.addCharm('fakecoin');
+  const b2 = f.state.spinsLeft; f.spin(); assert.equal(f.state.spinsLeft, b2);   // -1 + 1
 });

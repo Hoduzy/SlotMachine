@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────
 import { Game } from './game.js';
 import { ROUND_OPTIONS, ROUNDS_PER_DEADLINE, baseDebt } from './config.js';
+import { rollGrid, applyLuck, evaluate, buildWeights, defaultMods } from './slot.js';
 
 /** 시드 가능한 난수 (mulberry32) */
 export function mulberry32(seed) {
@@ -33,7 +34,7 @@ export function simulateOption(optionId, runs = 10000, seed = 12345, deadlineInd
   const rng = mulberry32(seed);
   let pass = 0, sum = 0, got = [];
   for (let i = 0; i < runs; i++) {
-    const g = new Game({ rng });
+    const g = new Game({ rng, luckRng: rng });
     g.newGame();
     g.state.deadline = deadlineIndex; g.state.debt = baseDebt(deadlineIndex);
     const res = playDeadline(g, optionId);
@@ -52,6 +53,23 @@ export function simulate(runs = 10000, deadlineIndex = 0, seed = 12345) {
     옵션: r.option === 'many' ? `${ROUND_OPTIONS[0].spins}스핀 +${ROUND_OPTIONS[0].coins}코인` : `${ROUND_OPTIONS[1].spins}스핀 +${ROUND_OPTIONS[1].coins}코인`,
     빚: r.debt, 판수: r.runs, '통과율': (r.passRate * 100).toFixed(1) + '%', '평균 코인': r.meanCoins.toFixed(1), '중앙값': r.medianCoins, 'P10~P90': `${r.p10}~${r.p90}`,
   }));
+  if (typeof console !== 'undefined') (console.table ? console.table(table) : console.log(table));
+  return rows;
+}
+
+/** 행운 고정 시뮬레이션: 행운 N 에서 스핀 runs 번의 평균 수익(해골 3개 이상이면 0). 콘솔: simulateLuck()  /  터미널: node tools/sim.mjs luck */
+export function simulateLuck(levels = [0, 4, 8, 12, 15], runs = 10000, seed = 777) {
+  const rng = mulberry32(seed), w = buildWeights(), m = defaultMods();
+  const rows = levels.map(L => {
+    let sum = 0, jp = 0;
+    for (let i = 0; i < runs; i++) {
+      const r = evaluate(applyLuck(rollGrid(w, rng), L, w, rng).grid, m);
+      if (!r.bust) sum += r.gross;
+      if (r.jackpot) jp++;
+    }
+    return { luck: L, mean: sum / runs, jackpotRate: jp / runs };
+  });
+  const table = rows.map(r => ({ 행운: r.luck, 스핀: runs, '평균 수익': r.mean.toFixed(2), '잭팟 비율': (r.jackpotRate * 100).toFixed(1) + '%' }));
   if (typeof console !== 'undefined') (console.table ? console.table(table) : console.log(table));
   return rows;
 }
