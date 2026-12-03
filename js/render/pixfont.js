@@ -1,96 +1,65 @@
-// ─────────────────────────────────────────────────────────────
-//  5x7 비트맵 도트 폰트 — 3D 화면 텍스처 안의 글자는 전부 이걸로 그린다.
-//  정수 배율 + 정수 좌표만 사용하므로 반 픽셀 번짐이 없다. (한글 없음: 영어/숫자/기호만)
-// ─────────────────────────────────────────────────────────────
-const RAW = {
-  A: '.###./#...#/#...#/#####/#...#/#...#/#...#',
-  B: '####./#...#/#...#/####./#...#/#...#/####.',
-  C: '.###./#...#/#..../#..../#..../#...#/.###.',
-  D: '####./#...#/#...#/#...#/#...#/#...#/####.',
-  E: '#####/#..../#..../####./#..../#..../#####',
-  F: '#####/#..../#..../####./#..../#..../#....',
-  G: '.###./#...#/#..../#.###/#...#/#...#/.###.',
-  H: '#...#/#...#/#...#/#####/#...#/#...#/#...#',
-  I: '.###./..#../..#../..#../..#../..#../.###.',
-  J: '..###/...#./...#./...#./...#./#..#./.##..',
-  K: '#...#/#..#./#.#../##.../#.#../#..#./#...#',
-  L: '#..../#..../#..../#..../#..../#..../#####',
-  M: '#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#',
-  N: '#...#/##..#/#.#.#/#..##/#...#/#...#/#...#',
-  O: '.###./#...#/#...#/#...#/#...#/#...#/.###.',
-  P: '####./#...#/#...#/####./#..../#..../#....',
-  Q: '.###./#...#/#...#/#...#/#.#.#/#..#./.##.#',
-  R: '####./#...#/#...#/####./#.#../#..#./#...#',
-  S: '.####/#..../#..../.###./....#/....#/####.',
-  T: '#####/..#../..#../..#../..#../..#../..#..',
-  U: '#...#/#...#/#...#/#...#/#...#/#...#/.###.',
-  V: '#...#/#...#/#...#/#...#/#...#/.#.#./..#..',
-  W: '#...#/#...#/#...#/#.#.#/#.#.#/##.##/#...#',
-  X: '#...#/#...#/.#.#./..#../.#.#./#...#/#...#',
-  Y: '#...#/#...#/.#.#./..#../..#../..#../..#..',
-  Z: '#####/....#/...#./..#../.#.../#..../#####',
-  0: '.###./#...#/#..##/#.#.#/##..#/#...#/.###.',
-  1: '..#../.##../..#../..#../..#../..#../.###.',
-  2: '.###./#...#/....#/...#./..#../.#.../#####',
-  3: '#####/...#./..#../...#./....#/#...#/.###.',
-  4: '...#./..##./.#.#./#..#./#####/...#./...#.',
-  5: '#####/#..../####./....#/....#/#...#/.###.',
-  6: '..##./.#.../#..../####./#...#/#...#/.###.',
-  7: '#####/....#/...#./..#../.#.../.#.../.#...',
-  8: '.###./#...#/#...#/.###./#...#/#...#/.###.',
-  9: '.###./#...#/#...#/.####/....#/...#./.##..',
-  '+': '...../..#../..#../#####/..#../..#../.....',
-  '-': '...../...../...../#####/...../...../.....',
-  '/': '....#/....#/...#./..#../.#.../#..../#....',
-  ':': '...../.##../.##../...../.##../.##../.....',
-  '.': '...../...../...../...../...../.##../.##..',
-  x: '...../#...#/.#.#./..#../.#.#./#...#/.....',
-  '?': '.###./#...#/....#/...#./..#../...../..#..',
-  '!': '..#../..#../..#../..#../..#../...../..#..',
-  '=': '...../...../#####/...../#####/...../.....',
-  '<': '...#./..#../.#.../#..../.#.../..#../...#.',
-  '>': '.#.../..#../...#./....#/...#./..#../.#...',
-  ',': '...../...../...../...../.##../..#../.#...',
-  '%': '##..#/##.#./...#./..#../.#.../.#.##/#..##',
-};
+// ─────────────────────────────────────────────────
+//  3D 텍스처 안의 글자: 둥근모꼴(DungGeunMo) 픽셀 폰트 — 5x7 비트맵 폰트를 대체했다.
+//  · 글자 크기는 16px 의 정수배만 쓴다. s = 배수 (s=1 → 16px, s=2 → 32px). 16px 격자에 맞아야 또렷하다.
+//  · 위치는 정수 픽셀, 베이스라인도 정수. 캔버스 글자는 항상 imageSmoothingEnabled = false 상태에서 그린다.
+//  · '¢' = 코인 아이콘(coin.png), '¤' = 티켓 아이콘(ticket.png) — 글자 높이에 맞춰 nearest 로 그린다.
+//  · 폰트가 로드되기 전에 만든 텍스처는 기본 글꼴로 구워지므로, main.js 가 fonts.js 의 loadFonts() 를 기다린 뒤에 게임을 시작한다.
+// ─────────────────────────────────────────────────
 import { getCoinStill, coinWidth } from '../coin.js';
 import { getTicketStill, ticketWidth } from '../ticket.js';
-const GLYPH = {};
-for (const k of Object.keys(RAW)) GLYPH[k] = RAW[k].split('/');
 
-export const GLYPH_H = 7;
-const adv = ch => (ch === ' ' ? 3 : 6);
-// '¢' = 코인 아이콘(coin.png): 글자 높이(7*s)에 맞춰 nearest 로 그린다. 파일이 바뀌어도 같은 방식.
-const coinAdv = s => coinWidth(7 * s) + s;
-// '¤' = 티켓 아이콘(ticket.png 42x20): 글자 높이(7*s)에 맞춰 nearest 로
-const tkAdv = s => ticketWidth(7 * s) + s;
+export const UNIT = 16;                         // 폰트 기준 크기(px)
+export const FAMILY = '"DungGeunMo", "NeoDunggeunmo", monospace';
+export const BOLD_SMALL = true;
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
+const bold = (p, s) => BOLD_SMALL && s === 1 && !HANGUL.test(p);          // 16px 영문·숫자는 획을 2px 로 (아래 설명)
+const ASCENT = 13;                              // 16px 에서 베이스라인까지 (hhea ascent 130/160 × 16)
+export const GLYPH_H = 12;                      // 16px 에서 글자(대문자/한글) 대략 높이 — 레이아웃용
+const iconH = s => 12 * s;
+const iconAdv = (kind, s) => (kind === '¢' ? coinWidth(iconH(s)) : ticketWidth(iconH(s))) + s;
+
+let mctx = null;
+function measure() { return mctx || (mctx = document.createElement('canvas').getContext('2d')); }
+const fontOf = s => `${UNIT * s}px ${FAMILY}`;
+const parts = str => String(str).split(/([¢¤])/).filter(p => p !== '');
 
 export function textWidth(str, s = 1) {
+  const m = measure(); m.font = fontOf(s);
   let w = 0;
-  for (const ch of String(str).toUpperCase()) w += ch === '¢' ? coinAdv(s) : ch === '¤' ? tkAdv(s) : adv(ch) * s;
-  return Math.max(0, w - s);
-}
-
-/** 정수 배율 s 로 텍스트 그리기. 글자 높이 = 7*s px. align: left | center | right (x 기준) */
-export function drawText(ctx, str, x, y, s = 2, color = '#f2e6c8', align = 'left') {
-  str = String(str).toUpperCase().replace('×', 'x');   // × 는 작은 곱셈 글리프
-  const w = textWidth(str, s);
-  let px = Math.round(x) - (align === 'center' ? Math.floor(w / 2) : align === 'right' ? w : 0);
-  const py = Math.round(y);
-  ctx.fillStyle = color;
-  for (const ch of str) {
-    if (ch === ' ') { px += 3 * s; continue; }
-    if (ch === '¢') { const h = 7 * s, w = coinWidth(h), was = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(getCoinStill(), px, py, w, h); ctx.imageSmoothingEnabled = was; px += coinAdv(s); continue; }
-    if (ch === '¤') { const h = 7 * s, w = ticketWidth(h), was = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(getTicketStill(), px, py, w, h); ctx.imageSmoothingEnabled = was; px += tkAdv(s); continue; }
-    const g = GLYPH[ch] || GLYPH['?'];
-    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r][c] === '#') ctx.fillRect(px + c * s, py + r * s, s, s);
-    px += 6 * s;
-  }
+  for (const p of parts(str)) w += p === '¢' || p === '¤' ? iconAdv(p, s) : Math.round(m.measureText(p).width) + (bold(p, s) ? 1 : 0);
   return w;
 }
 
-/** 폭에 맞는 가장 큰 배율 (min..max) */
-export function fitScale(str, maxWidth, max = 4, min = 2) {
+/** 정수 배수 s 로 텍스트 그리기. 글자 높이 ≈ 12*s px. align: left | center | right (x 기준). y = 글자 윗선 */
+export function drawText(ctx, str, x, y, s = 1, color = '#f2e6c8', align = 'left') {
+  str = String(str).replace(/×/g, 'x');
+  const w = textWidth(str, s);
+  let px = Math.round(x) - (align === 'center' ? Math.floor(w / 2) : align === 'right' ? w : 0);
+  const py = Math.round(y);
+  const was = { font: ctx.font, base: ctx.textBaseline, al: ctx.textAlign, sm: ctx.imageSmoothingEnabled };
+  ctx.font = fontOf(s); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = color;
+  const m = measure(); m.font = fontOf(s);
+  for (const p of parts(str)) {
+    if (p === '¢' || p === '¤') {
+      const h = iconH(s), iw = p === '¢' ? coinWidth(h) : ticketWidth(h);
+      ctx.drawImage(p === '¢' ? getCoinStill() : getTicketStill(), px, py + 2 * s, iw, h);
+      px += iw + s;
+    } else {
+      ctx.fillText(p, px, py + ASCENT * s - 1 * s);
+      if (bold(p, s)) {                                   // 16px 영문·숫자는 획이 1px 라 저해상도 화면(텍스처 ≈ 1:1)에서 가로획이 사라진다 → 4방향으로 찍어 2px 획으로. 한글은 획이 촘촘해 그대로.
+        const by = py + ASCENT * s - 1 * s;
+        ctx.fillText(p, px + 1, by); ctx.fillText(p, px, by + 1); ctx.fillText(p, px + 1, by + 1);
+      }
+      px += Math.round(m.measureText(p).width) + (bold(p, s) ? 1 : 0);
+    }
+  }
+  ctx.font = was.font; ctx.textBaseline = was.base; ctx.textAlign = was.al; ctx.imageSmoothingEnabled = was.sm;
+  return w;
+}
+
+/** 폭에 맞는 가장 큰 배수 (min..max) */
+export function fitScale(str, maxWidth, max = 2, min = 1) {
   for (let s = max; s > min; s--) if (textWidth(str, s) <= maxWidth) return s;
   return min;
 }
@@ -102,13 +71,9 @@ export function frameRect(ctx, X, Y, W, H, t, color) {
   ctx.fillRect(X, Y, t, H); ctx.fillRect(X + W - t, Y, t, H);
 }
 
-/** 외곽선 텍스트 (굵은 숫자용): outline 색으로 t px 번진 뒤 fill 로 덮는다. 굵게 하려면 bold=true */
-export function drawTextOutlined(ctx, str, x, y, s, fill, outline, align = 'left', t = 1, bold = false) {
-  for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) {
-    if (dx || dy) drawText(ctx, str, x + dx, y + dy, s, outline, align);
-    if (bold && (dx || dy)) drawText(ctx, str, x + dx + 1, y + dy, s, outline, align);
-  }
-  if (bold) drawText(ctx, str, x + 1, y, s, fill, align);
+/** 외곽선 텍스트 (굵은 숫자용): outline 색으로 t px 번진 뒤 fill 로 덮는다 */
+export function drawTextOutlined(ctx, str, x, y, s, fill, outline, align = 'left', t = 1) {
+  for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) if (dx || dy) drawText(ctx, str, x + dx, y + dy, s, outline, align);
   return drawText(ctx, str, x, y, s, fill, align);
 }
 

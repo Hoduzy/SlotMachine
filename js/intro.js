@@ -258,7 +258,7 @@ export class Director {
       await this.wait(700 * sp);
       await this.tween(900 * sp, k => { ui.cine.pitch = 1.35 * (1 - ease(k)); });
 
-      // 8. 탁자 위 전화기가 울린다 — 둘러보기 허용, ▼ 버튼 깜빡임, 전화기에 노란 외곽선
+      // 8. 탁자 위 전화기가 울린다 — 둘러보기 허용, 뒤쪽 버튼 깜빡임, 전화기에 노란 외곽선
       ui.cine.pitch = null; ui.cine.yaw = null;
       ui.cine.allowLook = true;
       ui.cine.ops = new Set(['phone']);

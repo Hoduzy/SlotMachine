@@ -9,7 +9,7 @@ const files = [];
     const p = join(dir, n);
     if (statSync(p).isDirectory()) { if (n !== 'originals' && n !== 'raw') walk(p); continue; }
     const rel = 'assets/' + relative(root, p).split(sep).join('/');
-    if (/\.(png|jpg|jpeg|glb|mp3|ogg|wav)$/i.test(n)) files.push(rel);
+    if (/\.(png|jpg|jpeg|glb|mp3|ogg|wav|woff2?|ttf)$/i.test(n)) files.push(rel);
   }
 })(root);
 files.sort();

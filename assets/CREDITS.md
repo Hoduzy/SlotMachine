@@ -86,6 +86,11 @@
 ## 아이콘 (`assets/icons/`, `apple-touch-icon.png`)
 - 이 프로젝트에서 직접 그린 픽셀 슬롯머신 아이콘 (Pillow 로 생성). 외부 소스 없음.
 
+## 폰트 (`assets/fonts/`)
+
+- 둥근모꼴 - 김중태, 퍼블릭 도메인 (`DungGeunMo.woff`, `.woff2`. 웹폰트 변환본은 https://github.com/projectnoonnu/noonfonts_six 에서 받음)
+- Neo둥근모 - neodgm 프로젝트, 라이선스는 저장소의 LICENSE 파일 기준 (https://github.com/neodgm/neodgm, 라이선스 사본: `LICENSE-NeoDunggeunmo.txt`). 대체(폴백) 폰트이며, 웹폰트 파일(`NeoDunggeunmo.woff2`)은 아직 저장소에 없다. 올리면 자동으로 쓰인다.
+
 ## 코드 / 라이브러리
 - **three.js r160** — MIT License. 빌드 없이 CDN(jsdelivr)에서 불러온다 (저장소에 포함하지 않음).
 - 릴 심볼·부적 아이콘, 슬롯머신·ATM·선반·LED·트랩도어 모델, 폰트(5×7 픽셀 폰트)는 모두 코드로 생성한 것이다.

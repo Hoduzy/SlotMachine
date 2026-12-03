@@ -133,22 +133,22 @@ class FxLayer {
       const bx = SCREEN_W / 2 - 11, by = SCREEN_H / 2 - 11;
       x.fillStyle = CELL_BG; x.fillRect(bx, by, 22, 22);
       frameRect(x, bx, by, 22, 22, 2, WIN_ORANGE);
-      drawText(x, String(this.againN), SCREEN_W / 2, by + 4, 2, POP_RED, 'center');
+      drawText(x, String(this.againN), SCREEN_W / 2, by + 5, 1, POP_RED, 'center');
     }
     // 이번 스핀 최종 합계: 주황 숫자 + 코인 아이콘
     if (this.total) {
-      const s = fitScale(this.total, 112, 4, 2), tw = textWidth(this.total, s), cw = coinWidth(7 * s), gap = 2 * s;
-      const x0 = Math.round(SCREEN_W / 2 - (tw + gap + cw) / 2), y0 = SCREEN_H / 2 - Math.floor(s * 3.5);
-      drawTextOutlined(x, this.total, x0, y0, s, FRAME_ORANGE, '#3a1200', 'left', 2, true);
-      drawCoin(x, x0 + tw + gap, y0, 7 * s);
+      const s = fitScale(this.total, 112, 2, 1), tw = textWidth(this.total, s), cw = coinWidth(12 * s), gap = 2 * s;
+      const x0 = Math.round(SCREEN_W / 2 - (tw + gap + cw) / 2), y0 = SCREEN_H / 2 - 6 * s;
+      drawTextOutlined(x, this.total, x0, y0, s, FRAME_ORANGE, '#3a1200', 'left', 2);
+      drawCoin(x, x0 + tw + gap, y0 + 2 * s, 12 * s);
     }
     // 당첨금 팝업: 빨강 글자 + 두꺼운 주황·노랑 외곽선 + 검은 그림자. 패턴 가운데 칸 위에서 위로 떠오르며 사라진다
     for (const p of this.popups) {
       const k = p.t / p.dur;
       x.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
-      const s = fitScale(p.text, 64, 3, 2), px = Math.round(p.x), py = Math.round(p.y - 20 * k - s * 3.5);
-      drawTextOutlined(x, p.text, px + 1, py + 3, s, '#000', '#000', 'center', 2, true);       // 그림자
-      drawTextOutlined(x, p.text, px, py, s, POP_RED, POP_OUT, 'center', 2, true);
+      const s = 1, px = Math.round(p.x), py = Math.round(p.y - 20 * k - 6);
+      drawTextOutlined(x, p.text, px + 1, py + 3, s, '#000', '#000', 'center', 2);       // 그림자
+      drawTextOutlined(x, p.text, px, py, s, POP_RED, POP_OUT, 'center', 2);
     }
     x.globalAlpha = 1;
   }
@@ -359,11 +359,11 @@ export class ReelScreen {
   drawTitle() {
     const x = this.ctx;
     x.drawImage(this.noise, GX0, GY0);
-    drawTextOutlined(x, 'ROCK', SCREEN_W / 2, 12, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
-    drawTextOutlined(x, 'BOTTOM', SCREEN_W / 2, 46, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
+    drawTextOutlined(x, 'ROCK', SCREEN_W / 2, 10, 2, FRAME_ORANGE, '#3a1200', 'center', 1);
+    drawTextOutlined(x, 'BOTTOM', SCREEN_W / 2, 40, 2, FRAME_ORANGE, '#3a1200', 'center', 1);
     const k = 0.5 + 0.5 * Math.sin(this.t * 2.2);              // 천천히 깜빡임 (밝음 ↔ 어두움)
-    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 74, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
-    if (this.bestText) drawText(x, this.bestText, SCREEN_W / 2, 86, 1, '#a8641c', 'center');
+    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 68, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
+    if (this.bestText) drawText(x, this.bestText, SCREEN_W / 2, 83, 1, '#a8641c', 'center');
   }
 
   /** 그리드를 감싸는 굵은 주황 테두리 */
@@ -385,8 +385,8 @@ export class ReelScreen {
   drawOverlay(lines) {
     const x = this.ctx;
     x.fillStyle = CELL_BG; x.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    const total = lines.length * 14 + (lines.length - 1) * 8;
-    lines.forEach((l, i) => drawText(x, l, SCREEN_W / 2, Math.round((SCREEN_H - total) / 2) + i * 22, 2, i === 0 ? CARD_CREAM : CARD_ORANGE, 'center'));
+    const total = lines.length * 12 + (lines.length - 1) * 8;
+    lines.forEach((l, i) => drawText(x, l, SCREEN_W / 2, Math.round((SCREEN_H - total) / 2) + i * 20, 1, i === 0 ? CARD_CREAM : CARD_ORANGE, 'center'));
   }
 
   /** 라운드 옵션 카드 2장 (위/아래). 카드마다 두 줄: "7 SPINS" / "+2¢" — 탁한 크림색 / 주황 */
@@ -396,13 +396,13 @@ export class ReelScreen {
     this.options.forEach((o, i) => {
       const bx = 6, by = 5 + i * 48, bw = 156, bh = 46;
       frameRect(x, bx, by, bw, bh, 2, blink ? CARD_FRAME_HI : CARD_FRAME);
-      drawText(x, `${o.spins} SPINS`, SCREEN_W / 2, by + 3, fitScale(`${o.spins} SPINS`, bw - 12, 3, 2), CARD_CREAM, 'center');
+      drawText(x, `${o.spins} SPINS`, SCREEN_W / 2, by + 6, 1, CARD_CREAM, 'center');
       // 둘째 줄: "+코인¢" 와 (있으면) "+티켓¤" 를 나란히 — 아이콘은 화면 텍스처라 팔레트 제외
       const coins = `+${o.coins + o.capCoins}¢`, tk = o.tickets ? `+${o.tickets}¤` : null;
-      const sc = tk ? fitScale(coins + '  ' + tk, bw - 10, 2, 1) : fitScale(coins, bw - 12, 3, 2);
+      const sc = 1;
       const wc = textWidth(coins, sc), wt = tk ? textWidth(tk, sc) : 0, gap = tk ? 10 : 0;
       let px = Math.round(SCREEN_W / 2 - (wc + gap + wt) / 2);
-      const ty = by + (tk ? 28 : 24);
+      const ty = by + 26;
       drawText(x, coins, px, ty, sc, CARD_ORANGE);
       if (tk) drawText(x, tk, px + wc + gap, ty, sc, '#8ae070');
     });
@@ -471,7 +471,7 @@ class MachineLED {
       fg.ctx.fillStyle = LED_ON;
       SKULL_ICON.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') fg.ctx.fillRect(40 + x, 8 + y, 1, 1); }));
       drawNum(crazy ? r() + r() + '.' + r() : this.pct.toFixed(1), 105);
-      if (!blank) drawText(fg.ctx, '%', 108, 7, 2, LED_ON);
+      if (!blank) drawText(fg.ctx, '%', 108, 8, 1, LED_ON);
     }
     this.d.flush();
   }
@@ -505,7 +505,7 @@ class LuckLED {
   draw() {
     const { bg, fg } = this.d;
     this.d.clear(LED_BG);
-    drawText(bg.ctx, 'LUCK', 4, 5, 2, LABEL);
+    drawText(bg.ctx, 'LUCK', 4, 6, 1, LABEL);
     const hot = this.spark > 0 && Math.floor(this.t * 20) % 3 === 0;
     drawSegTextLayers(bg.ctx, fg.ctx, padNum(this.value, 2), 56, 3, 12, 18, 3, 3, hot);
     if (this.spark > 0) {                                      // 반짝이는 점들
@@ -712,7 +712,7 @@ export function buildSlotMachine() {
     cont.group.visible = on;
     if (!on) return;
     cont.clear(LED_BG);
-    drawText(cont.fg.ctx, 'CONTINUE', 52, 3, 2, LED_ON, 'center');
+    drawText(cont.fg.ctx, 'CONTINUE', 52, 4, 1, LED_ON, 'center');
     cont.flush();
   }
   const setScreenGain = v => { scr.material.uniforms.uGain.value = v; };

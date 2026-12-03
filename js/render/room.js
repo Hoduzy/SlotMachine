@@ -99,23 +99,25 @@ function buildDetails(scene, decal, k = 0) {
   };
   const INK = '#1a0c08', RED = '#7a1a14';
   const sets = [
-    () => graffiti(96, 40, 0.5, 0.21, mir * 1.2, 1.35, 0.04, (g, w) => { drawText(g, 'PAY OR FALL', w / 2, 4, 1, RED, 'center'); g.fillStyle = RED; g.fillRect(w / 2 - 28, 15, 56, 2); for (let i = 0; i < 5; i++) g.fillRect(w / 2 - 6 + i, 22 + i, 13 - 2 * i, 1); }),
-    () => graffiti(64, 40, 0.4, 0.25, mir * 1.3, 1.2, 0.03, (g, w) => { drawText(g, 'NO', w / 2, 6, 2, INK, 'center'); drawText(g, 'EXIT', w / 2, 24, 1, INK, 'center'); }),
+    () => graffiti(96, 40, 0.5, 0.21, mir * 1.2, 1.35, 0.04, (g, w) => { drawText(g, 'PAY OR FALL', w / 2, 3, 1, RED, 'center'); g.fillStyle = RED; g.fillRect(w / 2 - 28, 15, 56, 2); for (let i = 0; i < 5; i++) g.fillRect(w / 2 - 6 + i, 22 + i, 13 - 2 * i, 1); }),
+    () => graffiti(64, 40, 0.4, 0.25, mir * 1.3, 1.2, 0.03, (g, w) => { drawText(g, 'NO', w / 2, 1, 2, INK, 'center'); drawText(g, 'EXIT', w / 2, 27, 1, INK, 'center'); }),
     () => graffiti(64, 40, 0.34, 0.21, mir * 1.15, 1.25, -0.05, (g) => { g.fillStyle = INK; for (let q = 0; q < 7; q++) { const x0 = 4 + (q % 4) * 14, y0 = 6 + Math.floor(q / 4) * 16; for (let i = 0; i < (q < 6 ? 4 : 2); i++) g.fillRect(x0 + i * 3, y0, 1, 11); if (q < 6) for (let i = 0; i < 11; i++) g.fillRect(x0 + (i >> 1), y0 + 10 - i, 1, 1); } }),
-    () => graffiti(64, 48, 0.38, 0.29, mir * 1.25, 1.3, 0.06, (g) => { g.fillStyle = RED; g.fillRect(12, 6, 24, 24); g.clearRect(14, 8, 20, 20); drawText(g, 'X X', 24, 14, 1, RED, 'center'); g.fillRect(16, 22, 16, 2); drawText(g, 'HELP', 32, 36, 1, RED, 'center'); }),
+    () => graffiti(64, 48, 0.38, 0.29, mir * 1.25, 1.3, 0.06, (g) => { g.fillStyle = RED; g.fillRect(12, 6, 24, 24); g.clearRect(14, 8, 20, 20); drawText(g, 'XX', 24, 11, 1, RED, 'center'); g.fillRect(16, 25, 16, 2); drawText(g, 'HELP', 32, 34, 1, RED, 'center'); }),
   ];
   sets[k % 4]();
   // 벽에 붙은 오래된 영수증
-  const receipt = (x, y, rot, lines, w = 36, h = 76) => {
-    const c = paperCanvas(w, h, (g) => { drawText(g, lines[0], w / 2, 3, 1, '#2a1c10', 'center'); g.fillStyle = '#3a2a18'; for (let i = 0; i < w - 6; i += 3) g.fillRect(3 + i, 12, 2, 1); lines.slice(1).forEach((l, i) => drawText(g, l, 4, 16 + i * 9, 1, '#2a1c10')); for (let i = 0; i < w; i += 4) g.clearRect(i, h - 2, 2, 2); });
-    const m = mesh(new THREE.PlaneGeometry(w / 380, h / 380), mat({ map: canvasTexture(c) }), x, y, -HD + 0.003, scene);
+  const RF = 80 / 36;                                                           // 16px 글자가 들어가도록 캔버스를 2.2배 키웠다 (월드 크기는 그대로)
+  const receipt = (x, y, rot, lines) => {
+    const w = 80, h = Math.round((14 + lines.length * 9 + 16) * RF), ph = h / RF;
+    const c = paperCanvas(w, h, (g) => { drawText(g, lines[0], w / 2, 6, 1, '#2a1c10', 'center'); g.fillStyle = '#3a2a18'; for (let i = 0; i < w - 12; i += 6) g.fillRect(6 + i, 26, 4, 2); lines.slice(1).forEach((l, i) => drawText(g, l, 4, 34 + i * 20, 1, '#2a1c10')); for (let i = 0; i < w; i += 8) g.clearRect(i, h - 4, 4, 4); });
+    const m = mesh(new THREE.PlaneGeometry(w / RF / 380, ph / 380), mat({ map: canvasTexture(c) }), x, y, -HD + 0.003, scene);
     m.rotation.z = rot;
-    const tape = mesh(new THREE.PlaneGeometry(0.035, 0.012), mat({ color: 0xb8a67a, transparent: true, opacity: 0.75, depthWrite: false }), x, y + h / 760, -HD + 0.005, scene);
+    const tape = mesh(new THREE.PlaneGeometry(0.035, 0.012), mat({ color: 0xb8a67a, transparent: true, opacity: 0.75, depthWrite: false }), x, y + ph / 760, -HD + 0.005, scene);
     tape.rotation.z = rot + 0.2;
   };
   const D = i => String(baseDebt(i));
-  const rc = [['RECEIPT', 'DEBT  ' + D(0), 'PAID   0', 'DUE   ??', 'THANK', 'YOU'], ['RECEIPT', 'CHERRY  2', 'LEMON   3', 'TOTAL   5'], ['NO REFUND', 'DEBT ' + D(1), 'PAID  0'], ['OVERDUE', 'DEBT ' + D(2), 'DUE  NOW'], ['PAST DUE', 'DEBT ' + D(4), 'GOOD LUCK']];
-  receipt(-mir * 1.05, 1.55, 0.07, rc[k % 5], 36, 14 + rc[k % 5].length * 9 + 16);
+  const rc = [['RECEIPT', 'DEBT ' + D(0), 'PAID 0', 'DUE ??', 'THANK', 'YOU'], ['RECEIPT', 'CHERRY 2', 'LEMON 3', 'TOTAL 5'], ['NO REFUND', 'DEBT ' + D(1), 'PAID 0'], ['OVERDUE', 'DEBT ' + D(2), 'DUE NOW'], ['PAST DUE', 'DEBT ' + D(4), 'GOOD LUCK']];
+  receipt(-mir * 1.05, 1.55, 0.07, rc[k % 5]);
   receipt(mir * 1.62, 1.6, -0.08, rc[(k + 2) % 5], 36, 14 + rc[(k + 2) % 5].length * 9 + 16);
   receipt(-mir * 1.62, 1.1, 0.05, rc[(k + 3) % 5], 36, 14 + rc[(k + 3) % 5].length * 9 + 16);
 }
@@ -141,7 +143,7 @@ function buildLight(scene) {
 }
 
 // ── ATM (왼쪽 벽, 코드로 생성) ──────────────────────────────
-// 화면/버튼은 2레이어: 배경(팔레트·디더링, 밝기 제한) + 숫자·라벨 획(후처리 제외). 한글 없음.
+// 화면/버튼은 2레이어: 배경(팔레트·디더링, 밝기 제한) + 숫자·라벨 획(후처리 제외).
 function buildATM(scene) {
   const g = new THREE.Group();
   g.position.set(-HW, 0, 0);                      // 왼쪽 벽 (앞면이 방 안쪽 +X 를 향함)
@@ -180,7 +182,7 @@ function buildATM(scene) {
       d.clear(i === 3 ? '#2e120e' : '#1a1712');
       frameRect(d.bg.ctx, 0, 0, 44, 24, 2, enabled ? (phase ? '#b5651f' : '#8a4c1a') : '#2e281e');   // 주황 테두리 (밝기 제한 안에서 숨 쉼)
       if (enabled) frameRect(d.bg.ctx, 2, 2, 40, 20, 1, phase ? '#5a3010' : '#3a2010');
-      drawText(d.fg.ctx, lab, 22, 5, 2, enabled ? LABEL : '#5e5646', 'center');
+      drawText(d.fg.ctx, lab, 22, 6, 1, enabled ? LABEL : '#5e5646', 'center');
       d.flush();
     });
   }
@@ -213,11 +215,11 @@ function buildATM(scene) {
       const { bg, fg } = scr;
       scr.clear(LED_BG);
       frameRect(bg.ctx, 0, 0, 108, 88, 2, '#3a2410');
-      drawText(fg.ctx, 'DEBT ¢', 6, 5, 2, '#a8763c');
+      drawText(fg.ctx, 'DEBT ¢', 6, 6, 1, '#a8763c');
       drawSegTextLayers(bg.ctx, fg.ctx, padNum(remain, 5), 14, 22, 14, 22, 3, 3);   // 5자리 × 14 + 간격 → 82px
-      drawText(fg.ctx, `${deposited}/${debt}`, 6, 49, 2, LED_ON);
-      drawText(fg.ctx, 'ROUNDS', 6, 68, 2, '#a8763c');
-      drawText(fg.ctx, String(roundsLeft), 6 + textWidth('ROUNDS ', 2) + 2, 68, 2, LED_ON);
+      drawText(fg.ctx, `${deposited}/${debt}`, 6, 50, 1, LED_ON);
+      drawText(fg.ctx, 'ROUNDS', 6, 68, 1, '#a8763c');
+      drawText(fg.ctx, String(roundsLeft), 6 + textWidth('ROUNDS ', 1) + 2, 68, 1, LED_ON);
       scr.flush();
     },
     setEnabled(v) { if (v !== enabled) { enabled = v; drawKeys(); } },
@@ -310,9 +312,9 @@ function buildShelf(scene) {
   }
   const writeNote = (n, lines, bg = '#9a8a3c') => {
     n.ctx.fillStyle = bg; n.ctx.fillRect(0, 0, n.w, n.h); n.tex.needsUpdate = true;
-    const total = lines.length * 14 + (lines.length - 1) * 4;
+    const total = lines.length * 12 + (lines.length - 1) * 4;
     n.fg.clearRect(0, 0, n.w, n.h);
-    lines.forEach((l, i) => drawText(n.fg, l, n.w / 2, Math.round((n.h - total) / 2) + i * 18, 2, '#1d150f', 'center'));
+    lines.forEach((l, i) => drawText(n.fg, l, n.w / 2, Math.round((n.h - total) / 2) + i * 16, 1, '#1d150f', 'center'));
     n.ftex.needsUpdate = true;
   };
 
@@ -320,7 +322,7 @@ function buildShelf(scene) {
   const closed = flat(112, 28, 0.5, 0.125, 0, 1.38, 0.23, 0.04);
   closed.ctx.fillStyle = '#1a0a08'; closed.ctx.fillRect(0, 0, 112, 28);
   frameRect(closed.ctx, 0, 0, 112, 28, 2, '#6e2018');
-  drawText(closed.ctx, 'CLOSED', 56, 4, 3, '#cc2a1d', 'center');
+  drawText(closed.ctx, 'CLOSED', 56, 2, 2, '#cc2a1d', 'center');
   closed.tex.needsUpdate = true;
 
   let t = 0;
@@ -348,7 +350,7 @@ function buildShelf(scene) {
           t2.fg.clearRect(0, 0, 64, 24);
           const afford = state.tickets >= s.price;
           const flash = !s.sold && !afford && it.poorT > 0 && Math.floor(it.poorT * 10) % 2 === 0;    // 티켓이 모자란 부적을 탭하면 가격이 빨갛게 깜빡임
-          drawText(t2.fg, s.sold ? 'SOLD' : `${s.price}¤`, 32, 5, 2, s.sold ? '#e02a1c' : flash ? '#ff2a1a' : afford ? '#e8d8b0' : '#c04830', 'center');   // 숫자 + 티켓 아이콘 (팔레트 제외)
+          drawText(t2.fg, s.sold ? 'SOLD' : `${s.price}¤`, 32, 6, 1, s.sold ? '#e02a1c' : flash ? '#ff2a1a' : afford ? '#e8d8b0' : '#c04830', 'center');   // 숫자 + 티켓 아이콘 (팔레트 제외)
           t2.ftex.needsUpdate = true;
           t2.tex.needsUpdate = true;
         }
@@ -411,15 +413,15 @@ function buildTable(scene) {
     /** 정산 단계: "TIME 29" 30초 카운트다운 */
     setCountdown(sec) {
       d.clear(LED_BG);
-      drawText(d.fg.ctx, 'TIME', 3, 4, 2, LABEL);
+      drawText(d.fg.ctx, 'TIME', 3, 5, 1, LABEL);
       drawSegTextLayers(d.bg.ctx, d.fg.ctx, String(Math.max(0, Math.min(99, sec))).padStart(2, '0'), 52, 2, 10, 18, 3, 3);
       d.flush();
     },
     setCounter(done, total) {
       d.clear(LED_BG);
-      drawText(d.fg.ctx, 'DUE', 3, 4, 2, LABEL);
+      drawText(d.fg.ctx, 'DUE', 3, 5, 1, LABEL);
       drawSegTextLayers(d.bg.ctx, d.fg.ctx, `${done}`, 42, 2, 10, 18, 3, 3);
-      drawText(d.fg.ctx, '/', 55, 4, 2, LED_ON);
+      drawText(d.fg.ctx, '/', 54, 5, 1, LED_ON);
       drawSegTextLayers(d.bg.ctx, d.fg.ctx, `${total}`, 68, 2, 10, 18, 3, 3);
       d.flush();
     },

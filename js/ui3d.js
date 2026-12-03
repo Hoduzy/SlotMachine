@@ -415,7 +415,7 @@ export class UI3D {
       drop.onclick = () => { if (confirm(`${def.name}을(를) 버릴까?`)) { this.closeCard(); g.discardCharm(own.uid); } };
       acts.appendChild(drop);
     }
-    const x = el('button', 'cbtn close', '✕'); x.setAttribute('aria-label', '닫기');
+    const x = el('button', 'cbtn close', 'X'); x.setAttribute('aria-label', '닫기');
     x.onclick = () => this.closeCard();
     acts.appendChild(x);
     box.classList.add('open');
@@ -788,8 +788,8 @@ export class UI3D {
     const pt = (x, y) => { const v = m.localToWorld(new THREE.Vector3(x, y, 0.16)).project(this.camera); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; };
     const [cx, cy] = pt(0, 1.25), [lx] = pt(-0.35, 1.25), [rx] = pt(0.35, 1.25), [, ty] = pt(0, 1.25 + 0.2), [, by] = pt(0, 1.25 - 0.2);
     const rw = Math.abs(rx - lx), rh = Math.abs(by - ty) / 0.4 * 0.42;
-    st.style.left = cx + 'px'; st.style.top = cy + 'px'; st.style.fontSize = Math.max(22, rw / (st.textContent.length > 5 ? 8.2 : 6.6)) + 'px';
-    ag.style.left = cx + 'px'; ag.style.top = (cy - rh * 0.22) + 'px'; ag.style.fontSize = Math.max(26, rw / 4.8) + 'px';
+    st.style.left = cx + 'px'; st.style.top = cy + 'px'; const q = v => Math.max(32, Math.round(v / 16) * 16), sz = q(rw / (st.textContent.length > 5 ? 8.2 : 6.6)); st.style.fontSize = sz + 'px'; st.style.setProperty('--u', sz / 16 + 'px');
+    ag.style.left = cx + 'px'; ag.style.top = (cy - rh * 0.22) + 'px'; const az = q(rw / 4.8); ag.style.fontSize = az + 'px'; ag.style.setProperty('--u', az / 16 + 'px');
   }
   showStageText(txt) {
     const el = $('#stagetext');

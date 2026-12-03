@@ -10,7 +10,7 @@ import { SYMBOLS } from '../config.js';
 import { getSymbolIcon } from '../icons.js';
 import { mat, screenMat } from './ps1.js';
 import { canvasTexture } from './textures.js';
-import { drawText, frameRect, textWidth } from './pixfont.js';
+import { drawText, frameRect, textWidth, GLYPH_H } from './pixfont.js';
 import { buildPaytableData } from '../paytable.js';
 
 export const PAPER_W = 0.27, PAPER_H = 0.372;          // 패턴 11종이 들어가도록 A4 보다 크고 세로로 긴 종이 (m)
@@ -75,79 +75,57 @@ function halftone(src, color) {
   return out;
 }
 
-// ── 한글 한 줄을 임계값으로 찍어서 픽셀 글자처럼 (한글 도트 폰트가 없어서) ──
-function drawPixelKorean(ctx, text, x, y, size, color) {
-  const t = document.createElement('canvas');
-  const font = `bold ${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`;
-  const tc = t.getContext('2d', { willReadFrequently: true });
-  tc.font = font;
-  const w = Math.ceil(tc.measureText(text).width) + 2;
-  t.width = w; t.height = size + 4;
-  tc.font = font; tc.textBaseline = 'top'; tc.fillStyle = '#000';
-  tc.fillText(text, 1, 1);
-  const d = tc.getImageData(0, 0, w, t.height).data;
-  ctx.fillStyle = color;
-  for (let j = 0; j < t.height; j++) for (let i = 0; i < w; i++) if (d[(j * w + i) * 4 + 3] > 90) ctx.fillRect(x + i, y + j, 1, 1);
-  return w;
-}
-
 // ── 파란 볼펜: 줄 긋기 + 손글씨 숫자 ────────────────────────────
 function strike(ctx, x, y, w, h) {
   ctx.fillStyle = BLUE;
   const n = w + 6;
   for (let i = 0; i <= n; i++) { const px = x - 3 + i, py = Math.round(y + h - 1 - (h - 2) * i / n + Math.sin(i * 0.9) * 0.6); ctx.fillRect(px, py, 1, 2); }
 }
-function handwrite(ctx, str, x, y, s) {
+function handwrite(ctx, str, x, y) {
   let cx = x;
   [...String(str)].forEach((ch, i) => {
     const dy = ((i * 7 + 2) % 3) - 1, dx = (i * 5) % 2;
-    drawText(ctx, ch, cx + dx, y + dy, s, BLUE);
-    cx += (ch === '.' ? 3 : 6) * s - (i % 2);
+    drawText(ctx, ch, cx + dx, y + dy, 1, BLUE);
+    cx += textWidth(ch, 1) - (i % 2);
   });
   ctx.fillStyle = BLUE;                                          // 밑줄 (살짝 출렁)
-  for (let i = 0; i < cx - x; i++) ctx.fillRect(x + i, y + 7 * s + 2 + ((i >> 3) & 1), 1, 1);
+  for (let i = 0; i < cx - x; i++) ctx.fillRect(x + i, y + GLYPH_H + 3 + ((i >> 3) & 1), 1, 1);
   return cx - x;
 }
 const fmt = n => (Number.isInteger(n) ? String(n) : String(+n.toFixed(2)));
 
-/** 값 하나를 그린다: 인쇄된 원래 값, 바뀌었으면 줄 긋고 옆에 새 값 */
-function drawValue(ctx, prefix, base, now, x, y, color = INK, compact = false) {
+/** 값 하나를 그린다: 인쇄된 원래 값, 바뀌었으면 줄 긋고 옆에 새 값(손글씨) */
+function drawValue(ctx, prefix, base, now, x, y, color = INK) {
   const printed = prefix + fmt(base);
   const changed = Math.abs(now - base) > 1e-9;
-  if (changed && compact) {                                       // 칸이 좁은 곳: 원래 값은 작게(줄 그음), 새 값은 크게 손글씨
-    const w = drawText(ctx, printed, x, y + 6, 1, color);
-    strike(ctx, x, y + 6, w, 7);
-    handwrite(ctx, prefix + fmt(now), x + w + 4, y - 1, 2);
-    return w;
-  }
-  const w = drawText(ctx, printed, x, y, 2, color);
-  if (changed) { strike(ctx, x, y, w, 14); handwrite(ctx, prefix + fmt(now), x + w + 6, y - 1, 2); }
+  const w = drawText(ctx, printed, x, y, 1, color);
+  if (changed) { strike(ctx, x, y + 2, w, GLYPH_H - 2); handwrite(ctx, prefix + fmt(now), x + w + 5, y - 1); }
   return w;
 }
 
-/** 잉크 레이어 전체를 그린다 */
+/** 잉크 레이어 전체를 그린다. 글자는 둥근모꼴 16px (캔버스 256x354 = 저해상도 화면과 1:1 이라 16px 격자가 그대로 보인다) */
 export function drawInk(ctx, data) {
   ctx.clearRect(0, 0, CW, CH);
-  drawText(ctx, 'PAYTABLE', M, 9, 3, INK);
-  ctx.fillStyle = INK; ctx.fillRect(M, 34, CW - 2 * M, 2);
-  if (data.global !== 1) handwrite(ctx, '\u00d7' + fmt(data.global), CW - M - 36, 14, 1);
+  drawText(ctx, 'PAYTABLE', M, 5, 1, INK);
+  ctx.fillStyle = INK; ctx.fillRect(M, 22, CW - 2 * M, 2);
+  if (data.global !== 1) handwrite(ctx, '\u00d7' + fmt(data.global), CW - M - 48, 5);
 
   // 심볼 (해골 제외 6개는 2열 3줄)
   const syms = data.symbols.filter(s => s.id !== 'skull');
   syms.forEach((s, i) => {
-    const x0 = M + (i % 2) * 120, y0 = 42 + Math.floor(i / 2) * 20;
+    const x0 = M + (i % 2) * 120, y0 = 28 + Math.floor(i / 2) * 20;
     ctx.drawImage(halftone(getSymbolIcon(s.id), INK), x0, y0);
-    drawValue(ctx, '', s.base, s.now, x0 + 22, y0 + 1);
+    drawValue(ctx, '', s.base, s.now, x0 + 22, y0 + 2);
   });
   // 해골: 빨간 잉크 "0 / 3개 이상 = 무효"
   const sk = data.symbols.find(s => s.id === 'skull');
-  const sy = 42 + 3 * 20;
+  const sy = 28 + 3 * 20;
   ctx.drawImage(halftone(getSymbolIcon('skull'), RED), M, sy);
-  drawPixelKorean(ctx, `${fmt(sk.base)} / ${data.skullBust}개 이상 = 무효`, M + 22, sy + 2, 12, RED);
-  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, 120, 2, 1);
+  drawText(ctx, `${fmt(sk.base)} / ${data.skullBust}개 이상 = 무효`, M + 22, sy + 2, 1, RED);
+  ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, sy + 22, 2, 1);
 
   // 패턴 11종: 5x3 격자 그림(해당 칸 검게) + "×4" 배수. 두 줄(열)로 나눠 6행 x 2열. 내용은 패턴 데이터 표에서 자동으로
-  const COLW = (CW - 2 * M) / 2, ROWH = 23, TOP = 130;
+  const COLW = (CW - 2 * M) / 2, ROWH = 22, TOP = sy + 28;
   data.patterns.forEach((p, i) => {
     const col = i % 2, row = Math.floor(i / 2);
     const gx = M + col * COLW + (col ? 4 : 0), y0 = TOP + row * ROWH;
@@ -156,22 +134,15 @@ export function drawInk(ctx, data) {
       if (set.has(r + ',' + c)) { ctx.fillStyle = INK; ctx.fillRect(gx + c * 6, y0 + r * 6, 5, 5); }
       else frameRect(ctx, gx + c * 6, y0 + r * 6, 5, 5, 1, INK_FAINT);
     }
-    drawValue(ctx, '\u00d7', p.base, p.now, gx + 29 + 7, y0 + 2, INK, true);
+    drawValue(ctx, '\u00d7', p.base, p.now, gx + 36, y0 + 1, INK);
   });
   const fy = TOP + 6 * ROWH + 2;
   ctx.fillStyle = INK_FAINT; for (let x = M; x < CW - M; x += 4) ctx.fillRect(x, fy, 2, 1);
-  drawPixelKorean(ctx, '당첨금 = 심볼 가치 \u00d7 패턴 배수', M, fy + 5, 12, INK);
-  drawPixelKorean(ctx, '높은 패턴에 포함된 낮은 패턴은 계산하지 않음', M, fy + 21, 12, INK);
-  {                                                                         // 행운 규칙 한 줄: 종이 폭에 맞게 글자 크기를 줄여서
-    const line = 'LUCK N = 같은 심볼 최소 N칸 / LUCK 15 = 잭팟', mc = document.createElement('canvas').getContext('2d');
-    let size = 12;
-    for (; size > 8; size--) { mc.font = `bold ${size}px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif`; if (mc.measureText(line).width + 2 <= CW - 2 * M) break; }
-    drawPixelKorean(ctx, line, M, fy + 37, size, INK);
-  }
+  [['당첨금 = 가치 \u00d7 배수'], ['큰 패턴 속의 작은 패턴은 제외'], ['LUCK N = 같은 심볼 N칸 이상'], ['LUCK 15 = 잭팟']].forEach(([t], i) => drawText(ctx, t, M, fy + 5 + i * 17, 1, INK));
 
   // 인쇄가 고르지 않은 느낌: 잉크 픽셀 일부를 옅게
   const img = ctx.getImageData(0, 0, CW, CH), d = img.data, r = rng(3);
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] < 40 && d[i + 2] < 40 && r() < 0.07) { d[i] = 70; d[i + 1] = 58; d[i + 2] = 38; }
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] < 40 && d[i + 2] < 40 && r() < 0.025) { d[i] = 70; d[i + 1] = 58; d[i + 2] = 38; }
   ctx.putImageData(img, 0, 0);
 }
 

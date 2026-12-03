@@ -144,13 +144,19 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/paytable.js` · `js/render/paytable.js` | 지급표 데이터(게임 데이터에서 자동 생성) / 벽에 붙은 구겨진 A4 종이 + 잉크 글자 |
 | `js/intro.js` | 타이틀 화면 · 오프닝 연출 · 건너뛰기 (방 안에서 카메라/조명/기계 전원을 직접 제어) |
 | `js/sim.js` | 개발용 통과율 시뮬레이터 |
-| `js/render/pixfont.js` | 5x7 비트맵 픽셀 폰트 (3D 안의 글자는 전부 이걸로, 한글 없음) |
+| `js/render/pixfont.js` | 둥근모꼴 폰트 기반 텍스트 렌더러 (3D 텍스처 글자 전부. 16px 배수만 사용) |
 | `js/icons.js` | 릴 심볼·부적 32x32 픽셀 아트 (색 3~4개 + 1px 갈색 외곽선). `assets/images/` 에 png 가 있으면 그걸로 교체 |
 | `js/render/textures.js` | 텍스처 로더 (파일 → 없으면 절차적 노이즈), NearestFilter |
 | `js/render/models.js` | 소품 GLB 로더 (파일 → 없으면 코드 도형), 크기 자동 맞춤 |
 | `js/render/machine.js` | 슬롯머신 (코드 전용): 릴 화면, LED, 레버, 버튼, 트레이, 부적 명판 |
 | `js/render/room.js` | 방·형광등·ATM·선반·전화기·탁자·트랩도어 배치 |
 | `js/render/led.js` | 7세그먼트 LED 그리기 |
+
+## 폰트
+
+- 모든 글자는 둥근모꼴(`assets/fonts/DungGeunMo.woff2/.woff`). 16px 격자라서 16·32·48·64px 같은 16의 배수만 쓴다.
+- Neo둥근모는 폴백. `assets/fonts/NeoDunggeunmo.woff2`(또는 `.woff`)를 neodgm Releases에서 받아 넣고 `npm run manifest` 하면 자동으로 로드된다.
+- 3D 텍스처 글자는 폰트 로드 후에 만든다(`js/fonts.js`).
 
 ## 에셋 교체
 아래 경로에 파일을 넣으면 코드로 만든 것 대신 그 파일을 씁니다 (없으면 자동으로 코드 생성본 사용).
