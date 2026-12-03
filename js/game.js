@@ -62,9 +62,26 @@ function freshState() {
     settle: null,             // 정산 단계 { timeLeft } (phase === 'settle')
     lastResult: null,
     gameOverReason: null,
-    stats: { spins: 0, totalWon: 0, biggestWin: 0, jackpots: 0, deadlinesCleared: 0 },
+    stats: { spins: 0, totalWon: 0, biggestWin: 0, jackpots: 0, deadlinesCleared: 0, patternCounts: {} },
     log: [],
   };
+}
+
+const PHASES = ['choose', 'spin', 'shop', 'settle', 'phone'];
+/** 저장 데이터가 이 버전에서 쓸 수 있는 모양인가 (아니면 조용히 버리고 새 게임) */
+export function validateSave(sv) {
+  try {
+    if (!sv || typeof sv !== 'object' || sv.version !== SAVE_VERSION || !PHASES.includes(sv.phase)) return false;
+    const num = (v, lo = 0, hi = 1e12) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+    if (!num(sv.deadline, 0, 1000) || !num(sv.debt, 1) || !num(sv.deposited) || !num(sv.round, 1, ROUNDS_PER_DEADLINE) || !num(sv.wallet) || !num(sv.spinsLeft, 0, 1000) || !num(sv.tickets, 0, 1e6)) return false;
+    if (!Array.isArray(sv.charms) || sv.charms.length > 40 || !sv.charms.every(c => c && typeof c.id === 'string' && CHARMS[c.id])) return false;
+    if (!Array.isArray(sv.deals) || !sv.deals.every(d => typeof d === 'string')) return false;
+    if (sv.shop != null && !(Array.isArray(sv.shop.stock) && sv.shop.stock.every(it => it && CHARMS[it.id]))) return false;
+    if (sv.phase === 'shop' && !sv.shop) return false;
+    if (sv.phase === 'settle' && !(sv.settle && num(sv.settle.timeLeft, 0, 1e5))) return false;
+    if (!sv.mods || typeof sv.mods !== 'object') return false;
+    return true;
+  } catch (e) { return false; }
 }
 
 export class Game {
@@ -99,14 +116,28 @@ export class Game {
     this.commit('newGame');
   }
   loadState(saved) {
-    if (!saved || saved.version !== SAVE_VERSION || !saved.phase || saved.phase === 'gameover') return false;
+    if (!validateSave(saved)) return false;
     const base = freshState();
-    this.state = { ...base, ...saved, mods: { ...base.mods, ...saved.mods }, stats: { ...base.stats, ...saved.stats } };
+    this.state = { ...base, ...saved, mods: { ...base.mods, ...saved.mods }, stats: { ...base.stats, ...saved.stats, patternCounts: { ...(saved.stats && saved.stats.patternCounts) } }, peek: null, forced: null, forcedLuck: null };
+    if (this.state.phase === 'settle') this.state.settle = { ...this.state.settle };
     this.emit('change', this.state);
     return true;
   }
-  save() {
+  /**
+   * 스핀 연출 동안에는 결과를 저장하지 않는다 (연출을 보기 전에 앱을 닫고 다시 돌리는 되돌리기 꼼수 방지).
+   * 대신 스핀 시작 때 "스핀 1회가 소모되고 당첨은 없는" 상태를 먼저 적어 두고, 연출이 끝난 뒤(endSpinHold) 진짜 상태를 저장한다.
+   */
+  beginSpinHold() {
     if (!this.storage || !this.state) return;
+    const s = this.state, snap = JSON.parse(JSON.stringify(s));
+    snap.spinsLeft = Math.max(0, snap.spinsLeft - 1); snap.peek = null; snap.lastResult = null; snap.forced = null; snap.forcedLuck = null;
+    if (snap.spinsLeft === 0) snap.roundOver = true;
+    this.storage.save(snap);
+    this.hold = true;
+  }
+  endSpinHold() { this.hold = false; this.save(); }
+  save() {
+    if (!this.storage || !this.state || this.hold) return;
     if (this.state.phase === 'gameover') this.storage.clear();
     else this.storage.save(this.state);
   }
@@ -315,6 +346,7 @@ export class Game {
     s.stats.totalWon += payout;
     s.stats.biggestWin = Math.max(s.stats.biggestWin, payout);
     if (ev.jackpot && payout > 0) s.stats.jackpots++;
+    if (allowed) for (const w of ev.wins) s.stats.patternCounts[w.type] = (s.stats.patternCounts[w.type] || 0) + 1;
 
     const result = {
       ...ev, wins: evaluations.flatMap(e => e.wins), baseWins: ev.wins, evaluations, againCount: evaluations.length - 1,

@@ -275,10 +275,14 @@ export class PS1Pipeline {
   }
 
   /** 짧은 변 360px 고정: 가로 화면 480x360(비율대로 가로 확장), 세로 화면 360x480 */
+  /** 저사양 모드: 내부 렌더 해상도를 한 단계 낮춘다 (짧은 변 360 → 288) */
+  setLowSpec(on) { this.shortSide = on ? 288 : LOW_SHORT_SIDE; if (this._w) this.setSize(this._w, this._h); }
   setSize(w, h) {
+    this._w = w; this._h = h;
+    const SS = this.shortSide || LOW_SHORT_SIDE;
     let lw, lh;
-    if (w >= h) { lh = LOW_SHORT_SIDE; lw = Math.min(LOW_MAX, Math.round(lh * w / h)); }
-    else { lw = LOW_SHORT_SIDE; lh = Math.min(LOW_MAX, Math.round(lw * h / w)); }
+    if (w >= h) { lh = SS; lw = Math.min(LOW_MAX, Math.round(lh * w / h)); }
+    else { lw = SS; lh = Math.min(LOW_MAX, Math.round(lw * h / w)); }
     this.rt.setSize(lw, lh); this.mask.setSize(lw, lh);
     this.uniforms.uRes.value.set(lw, lh);
     snap.value.set(lw / 2, lh / 2);

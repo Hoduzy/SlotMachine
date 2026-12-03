@@ -1,5 +1,5 @@
 // 진입점 — 3D 방 (2단계). 2D 확인용 화면은 2d.html
-import { Game } from './game.js';
+import { Game, validateSave } from './game.js';
 import { Storage } from './storage.js';
 import { UI3D } from './ui3d.js';
 import { simulate, simulateLuck } from './sim.js';
@@ -18,7 +18,8 @@ try {
   const ui = new UI3D(game, Storage);
   window.ui = ui;
   const saved = Storage.load();
-  ui.showStart(!!(saved && saved.phase && saved.phase !== 'gameover'));
+  ui.showStart(validateSave(saved));
+  if (saved && !validateSave(saved)) Storage.clear();       // 버전이 다르거나 깨진 저장은 조용히 버린다
 } catch (e) {
   console.error(e);
   document.getElementById('fallback').style.display = 'flex';

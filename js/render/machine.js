@@ -167,7 +167,7 @@ export class ReelScreen {
     for (let c = 0; c < COLS; c++) this.cols.push({ spinning: false, off: 0, speed: 0, syms: [rand(), rand(), rand(), rand()], bounce: 0 });
     this.grid = [];
     for (let r = 0; r < ROWS; r++) this.grid.push(Array.from({ length: COLS }, () => rand()));
-    this.skullHits = null;
+    this.skullHits = null; this.redTint = 0;
     this.pulse = false; this.chase = 0;
     this.tenseCol = -1;
     this.peekCol = null;    // 유리 눈으로 본 1열
@@ -262,11 +262,12 @@ export class ReelScreen {
   update(dt) {
     this.t += dt;
     let any = false;
-    for (const col of this.cols) {
+    for (let ci = 0; ci < this.cols.length; ci++) {
+      const col = this.cols[ci];
       if (col.spinning) {
         any = true;
         col.off += col.speed * dt;
-        while (col.off >= CELL) { col.off -= CELL; col.syms.unshift(rand()); col.syms.pop(); }
+        while (col.off >= CELL) { col.off -= CELL; col.syms.unshift(rand()); col.syms.pop(); if (this.onTick) this.onTick(ci, col.speed < 300); }
       } else if (col.bounce > 0.3) { col.bounce *= Math.pow(0.002, dt); any = true; }
       else col.bounce = 0;
     }
@@ -275,6 +276,7 @@ export class ReelScreen {
     this.shower.update(dt); if (this.shower.active) any = true;
     this.fx.update(dt);
     this.fx.visible = this.mode === 'reels';
+    if (this.redTint > 0) { this.redTint = Math.max(0, this.redTint - dt * 0.8); any = true; }
     if (any || this.skullHits || this.tenseCol >= 0 || this.mode !== 'reels' || this.peekCol || this.cellBorders.size || this.chase > 0) this.dirty = true;
     if (this.dirty) { this.draw(); this.texture.needsUpdate = true; this.dirty = false; }
   }
@@ -325,6 +327,7 @@ export class ReelScreen {
       if (this.tenseCol === c && blink) frameRect(x, cx, GY0, CELL, H, 2, '#ff2a1a');
       if (c === 0 && this.peekCol && !col.spinning) frameRect(x, cx, GY0, CELL, H, 2, '#5ad0b8');
     }
+    if (this.redTint > 0.01 && this.mode === 'reels') { x.save(); x.fillStyle = `rgba(190,8,0,${(0.3 * this.redTint).toFixed(3)})`; x.fillRect(GX0, GY0, GX1 - GX0, GY1 - GY0); x.restore(); }   // 해골 3개↑: 릴이 붉게
     if (this.mode === 'reels') this.shower.draw(x);                              // 잭팟 코인: 심볼 위, 테두리·팝업·큰 글씨 아래 (릴 창 안쪽으로만 클리핑)
     // 패턴 테두리: 주황 + 칸 안쪽 가장자리의 빨간 은은한 빛. 종류별 두께·깜빡임 속도가 다르다 (겹치면 안쪽으로)
     for (const [k, types] of this.cellBorders) {
@@ -359,7 +362,8 @@ export class ReelScreen {
     drawTextOutlined(x, 'ROCK', SCREEN_W / 2, 12, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
     drawTextOutlined(x, 'BOTTOM', SCREEN_W / 2, 46, 4, FRAME_ORANGE, '#3a1200', 'center', 1, true);
     const k = 0.5 + 0.5 * Math.sin(this.t * 2.2);              // 천천히 깜빡임 (밝음 ↔ 어두움)
-    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 86, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
+    if (k > 0.25) drawText(x, 'PULL TO START', SCREEN_W / 2, 80, 1, k > 0.6 ? '#d9822b' : '#7a3c10', 'center');
+    if (this.bestText) drawText(x, this.bestText, SCREEN_W / 2, 92, 1, '#a8641c', 'center');
   }
 
   /** 그리드를 감싸는 굵은 주황 테두리 */
@@ -410,7 +414,7 @@ export class ReelScreen {
 // 켜진 획은 fg(후처리 제외), 꺼진 획/배경은 bg. 스핀 합계가 나오면 잠깐 "+합계"로 바뀐다.
 const LED_W = 120, LED_H = 28;
 const SKULL_ICON = ['..########..', '.##########.', '############', '##..####..##', '##..####..##', '############', '.####..####.', '..########..', '...#.##.#...', '...#.##.#...'];
-const numWidth = str => [...str].reduce((a, ch) => a + (ch === '.' ? 3 : 10) + 3, -3);
+const numWidth = str => [...str].reduce((a, ch) => a + (ch === '.' || ch === ',' ? 3 : 10) + 3, -3);
 class MachineLED {
   constructor() {
     this.d = makeDisplay(LED_W, LED_H, 0.76, 0.76 * LED_H / LED_W);
@@ -422,6 +426,8 @@ class MachineLED {
   /** 부팅 테스트: 7자리 전부 '8' */
   setTest(on) { this.test = on; this.draw(); }
   setSpins(n) { if (n !== this.spins) { this.spins = n; this.draw(); } }
+  /** 타이틀: 최고 기록 "BEST 4 / 12,345" (왼쪽 2자리 = 도달한 기한, 오른쪽 = 최대 단일 스핀 당첨) — null 이면 평소 표시 */
+  setBest(b) { this.best = b && b.deadline ? { deadline: Math.min(99, b.deadline), win: Math.min(99999, Math.max(0, Math.round(b.biggestWin || 0))) } : null; this.draw(); }
   /** chance: 0..1. 소수점 한 자리 % 로 반올림해서 바뀔 때만 다시 그린다 */
   setSkull(chance) { const v = Math.min(99.9, Math.round(chance * 1000) / 10); if (v !== this.pct) { this.pct = v; this.draw(); } }
   clearTotal() { if (this.total != null) { this.total = null; this.totalT = 0; this.draw(); } }
@@ -443,16 +449,18 @@ class MachineLED {
       this.d.flush();
       return;
     }
-    drawSegTextLayers(bg.ctx, fg.ctx, crazy ? r() + r() : padNum(this.spins, 2), 6, 4, 12, 20, 3, 3, blank);
+    drawSegTextLayers(bg.ctx, fg.ctx, crazy ? r() + r() : padNum(this.best ? this.best.deadline : this.spins, 2), 6, 4, 12, 20, 3, 3, blank);
     bg.ctx.fillStyle = '#2a1a0e'; bg.ctx.fillRect(36, 3, 1, 22);
     const drawNum = (str, right) => {
       let cx = right - numWidth(str);
       for (const ch of str) {
-        if (ch === '.') { if (!blank) { fg.ctx.fillStyle = LED_ON; fg.ctx.fillRect(cx, 21, 3, 3); } cx += 6; }
+        if (ch === '.' || ch === ',') { if (!blank) { fg.ctx.fillStyle = LED_ON; fg.ctx.fillRect(cx, 21, 3, 3); if (ch === ',') fg.ctx.fillRect(cx - 1, 24, 2, 2); } cx += 6; }
         else { drawSegCharLayers(bg.ctx, fg.ctx, blank ? ' ' : ch, cx, 4, 10, 20, 3); cx += 13; }
       }
     };
-    if (this.total != null) {                                  // "+합계" + 코인 아이콘
+    if (this.best) {                                           // 타이틀 BEST
+      drawNum(String(this.best.win).replace(/\B(?=(\d{3})+(?!\d))/g, ','), 114);
+    } else if (this.total != null) {                                  // "+합계" + 코인 아이콘
       const str = crazy ? r() + r() + r() : String(this.total);
       const right = 96;
       const px = Math.max(40, right - numWidth(str) - 13);        // "+" 는 숫자 바로 앞에

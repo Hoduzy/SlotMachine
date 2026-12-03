@@ -63,7 +63,9 @@ export class ParticleLayer {
   resize(w, h, lowW) { this.W = w; this.H = h; this.ps = w / lowW; this.u.uRes.value.set(w, h); }
   get count() { return this.list.length; }
 
-  _push(p) { this.list.push(p); if (this.list.length > MAX_PARTICLES) this.list.splice(0, this.list.length - MAX_PARTICLES); }
+  /** 저사양 모드: 동시에 그리는 파티클 수를 줄인다 */
+  setLowSpec(on) { this.cap = on ? 220 : MAX_PARTICLES; }
+  _push(p) { const cap = this.cap || MAX_PARTICLES; this.list.push(p); if (this.list.length > cap) this.list.splice(0, this.list.length - cap); }
 
   /** origins: [[x,y],...] 화면 픽셀 — 패턴의 칸들. n 개가 위쪽·양옆으로 팍 튀어나온다 (코인 70% + 주황·빨강 불꽃 30%) */
   burst(origins, n, power = 1) {
@@ -111,7 +113,7 @@ export class ParticleLayer {
       keep.push(p);
     }
     this.list = keep;
-    const n = Math.min(this.list.length, MAX_PARTICLES);
+    const n = Math.min(this.list.length, this.cap || MAX_PARTICLES);
     const pos = this.aPos.array, size = this.aSize.array, info = this.aInfo.array;
     for (let i = 0; i < n; i++) {
       const p = this.list[i];

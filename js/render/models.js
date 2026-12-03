@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ASSET_PATHS } from '../assets.js';
+import { ASSET_PATHS, hasAsset } from '../assets.js';
 import { mat } from './ps1.js';
 import { getTexture } from './textures.js';
 
@@ -14,10 +14,10 @@ const glbCache = new Map();
 
 export function loadGLB(name) {
   if (!glbCache.has(name)) {
-    glbCache.set(name, new Promise(resolve => {
+    glbCache.set(name, hasAsset(ASSET_PATHS.model(name)).then(ok => (!ok ? null : new Promise(resolve => {
       try { loader.load(ASSET_PATHS.model(name), g => resolve(g.scene), undefined, () => resolve(null)); }
       catch (e) { resolve(null); }
-    }));
+    }))));
   }
   return glbCache.get(name).then(s => (s ? s.clone(true) : null));
 }

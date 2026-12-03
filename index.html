@@ -6,6 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a0b09">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ROCK BOTTOM">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="assets/icons/icon-192.png" type="image/png">
 <title>ROCK BOTTOM</title>
 <script type="importmap">
 {
@@ -23,6 +29,8 @@
     -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none; }
   #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; image-rendering: pixelated; }
   button { font: inherit; touch-action: manipulation; }
+  html, body { touch-action: manipulation; -webkit-touch-callout: none; }
+  input[type=range] { touch-action: pan-x; -webkit-user-select: auto; user-select: auto; }
 
   /* HUD */
   #hud-top { position: fixed; top: 0; left: 0; right: 0; pointer-events: none; }
@@ -52,8 +60,14 @@
   @keyframes lowblink { 0%, 100% { color: #f4efe6; } 50% { color: #ff8a1e; } }
   #hud-money.jack { color: #ffe27a; animation: jackshake .1s steps(2) infinite; }
   @keyframes jackshake { 0% { transform: translate(-2px, 1px); } 50% { transform: translate(2px, -1px); } }
-  #btn-help { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; }
-  #btn-help { pointer-events: auto; }
+  #btn-help, #btn-gear { position: fixed; top: max(10px, env(safe-area-inset-top)); pointer-events: auto; }
+  #btn-help { right: 58px; } #btn-gear { right: 12px; }
+  .vol { display: grid; grid-template-columns: 72px 1fr 40px; align-items: center; gap: 10px; margin: 10px 0; color: #d0cdb4; text-align: left; }
+  .vol input[type=range] { width: 100%; height: 34px; accent-color: #ff8a1e; }
+  .vol b { color: #ff9a2e; font-weight: normal; text-align: right; }
+  .btnrow { display: flex; gap: 10px; justify-content: center; margin: 12px 0; }
+  .credits { text-align: left; font-size: 13px; line-height: 1.55; color: #b8b49a; max-height: 52vh; overflow: auto; }
+  .credits h4 { margin: 10px 0 2px; color: #d0cdb4; }
   .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 52px; height: 84px; background: #0008; border: 1px solid #2a2f25; color: #8d937b; font-size: 22px; cursor: pointer; }
   #nav-left { left: max(6px, env(safe-area-inset-left)); }
   #nav-right { right: max(6px, env(safe-area-inset-right)); }
@@ -118,6 +132,7 @@
   #yflash { position: fixed; inset: 0; background: #ffe11a; opacity: 0; pointer-events: none; z-index: 8; }
   /* 타이틀·오프닝 */
   body.cine #hud-info, body.cine #hud-money, body.cine #btn-help, body.cine .nav { display: none; }
+  body.cine #btn-gear { display: block; opacity: .55; }
   body.cine.cine-look .nav { display: block; }
   .nav.blink { animation: navblink .5s steps(2) infinite; }
   @keyframes navblink { 50% { background: #5a3008cc; color: #ffd23a; border-color: #ffd23a; } }
@@ -139,6 +154,17 @@
   #screen.gameover .card { background: transparent; border: 0; }
   #screen.gameover .card { max-width: 920px; }
   .go-title { white-space: nowrap; color: #cc2a1d; font-size: clamp(36px, 9vw, 92px); letter-spacing: 6px; margin: 0 0 6px; text-shadow: 0 0 18px #cc2a1d66; }
+  .led-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 8px auto; padding: 8px 18px; max-width: 640px; background: #150a05; border: 2px solid #3a1c0a; box-shadow: inset 0 0 14px #000, 0 0 12px #ff8a1e10; }
+  .led-l { color: #8a4a1a; font-size: clamp(11px, 1.8vw, 15px); letter-spacing: 3px; }
+  .led-v { color: var(--led); font-size: clamp(18px, 3.4vw, 30px); letter-spacing: 4px; text-shadow: 0 0 8px #ff8a1ebb; font-weight: bold; }
+  .led-row .coin { display: inline-block; vertical-align: middle; margin-left: -8px; }
+  .led-icons { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .led-icons canvas { image-rendering: pixelated; background: #0006; border: 1px solid #3a1c0a; }
+  .go-best { color: #8a4a1a; letter-spacing: 4px; font-size: 13px; margin: 14px 0 0; }
+  .go-retry { margin-top: 26px; color: var(--led); font-size: clamp(20px, 3.6vw, 32px); letter-spacing: 8px; animation: goblink 1s steps(2) infinite; cursor: pointer; padding: 12px; }
+  .go-retry.pulled { animation: none; color: #fff4b8; }
+  @keyframes goblink { 50% { opacity: .1; } }
+  #ledDot { position: fixed; z-index: 15; display: none; pointer-events: none; transform: translate(-50%, -50%); background: #ff8a1e; box-shadow: 0 0 10px 3px #ff8a1ebb; }
   .go-deadline { color: #d9822b; font-size: clamp(18px, 3vw, 26px); margin: 4px 0 16px; letter-spacing: 3px; }
   /* 부적 설명 카드: 화면 아래쪽의 낡은 종이 쪽지 */
   #card { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%) rotate(-.6deg); width: min(92vw, 460px); z-index: 11; display: none;
@@ -174,6 +200,7 @@
 <div id="hud-money"><div id="hm-wallet"><span id="hm-num">0</span><span class="coin" id="hm-coin"></span></div><div id="hm-spins">남은 스핀 수: <span id="hm-spins-n">0</span></div><div id="hm-tickets"><span class="tk" id="hm-tk"></span>× <span id="hm-tk-n">0</span></div></div>
 <div id="hud-top">
   <button class="btn small" id="btn-help">?</button>
+  <button class="btn small" id="btn-gear" aria-label="설정">⚙</button>
 </div>
 <button class="nav" id="nav-left" aria-label="왼쪽 보기">◀</button>
 <button class="nav" id="nav-right" aria-label="오른쪽 보기">▶</button>
@@ -189,6 +216,7 @@
 <button id="skip" aria-label="길게 눌러 건너뛰기"><div id="skip-fill"></div><span>SKIP ▶▶</span></button>
 
 <div id="panel" class="overlay"><div class="card" id="panel-body"></div></div>
+<div id="ledDot"></div>
 <div id="screen" class="overlay"><div class="card" id="screen-body"></div></div>
 <div id="fallback"><p>3D(WebGL)를 시작할 수 없습니다.<br><a href="2d.html" style="color:#ff8a1e">2D 화면으로 플레이</a></p></div>
 

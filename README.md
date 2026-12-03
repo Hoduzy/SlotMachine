@@ -2,7 +2,7 @@
 
 지하 방에 갇혀 슬롯머신으로 빚을 갚는 1인칭 공포 로그라이크 (브라우저용).
 
-**현재: 2단계** — PS1 스타일 3D 방에서 플레이. (1단계 2D 규칙 확인 화면은 `2d.html`)
+**현재: 3단계** — 사운드 · 게임오버 · 저장/이어하기 · 성능/기기 대응까지 들어간 완성 빌드. (1단계 2D 규칙 확인 화면은 `2d.html`)
 
 ## 조작 (마우스 / 터치 공통)
 - **드래그**: 좌우로 둘러보기 (손을 떼면 가까운 방향으로 스냅, 빠르게 튕기면 다음 방향). 위아래로 끌면 발밑 해치도 볼 수 있다. 화면 양옆 ◀ ▶ 버튼·키보드 ←/→ 도 가능
@@ -12,6 +12,8 @@
 - **오른쪽 선반**: 라운드 사이에 부적 탭 → 구매. 왼쪽 기둥 포스트잇 = 새로고침
 - **뒤쪽 전화기**: 기한을 넘기면 울린다. 탭해서 받기
 - **탁자 위 신문** 또는 오른쪽 위 `?`: 현재 규칙·확률·거래·기록
+- **오른쪽 위 ⚙**: 설정 — 효과음 / 배경음 / UI음 볼륨 슬라이더 + 전체 음소거 + CREDITS (설정은 이 기기에 저장)
+- **키보드**: `Space` 레버 · `←` `→` 시점
 
 ## 실행
 ES 모듈을 쓰므로 `index.html`을 더블클릭(file://)하면 안 되고 로컬 서버가 필요합니다.
@@ -21,6 +23,18 @@ python3 -m http.server 8000     # → http://localhost:8000
 - `http://localhost:8000/2d.html#debug` : 2D 규칙 확인 화면 + 디버그 버튼 (다음 스핀 고정, +50코인, 부적 추가)
 - 3D 화면에서는 브라우저 콘솔에서 `game`, `ui` 객체로 상태 확인 가능
 - 스페이스바 = 레버
+
+### 개발용 콘솔 함수 (브라우저 개발자 도구 콘솔)
+| 함수 | 설명 |
+|---|---|
+| `simulate()` | 첫 기한 통과율 1만 판 시뮬레이션 (표로 출력) |
+| `simulateLuck()` | 행운 0/4/8/12/15 에서의 평균 수익 |
+| `forceLuck(n)` | 다음 스핀의 행운을 n(0~15)으로 고정 (`forceLuck(15)` = 잭팟) |
+| `forcePattern(id, symbol, ratio)` | 패턴 하나 강제 발동 (`'h' 'v' 'd' 'hl' 'hxl' 'zig' 'zag' 'ground' 'sky' 'eye' 'jackpot'`) |
+| `forceStage(n)` | 당첨 연출 단계 n(0~5) 강제 발동 |
+| `checkPatterns()` | 패턴 판정 확인 |
+| `game`, `ui` | 상태/컨트롤러 객체. 예) `game.forceNextGrid([[...]])`, `game.state.wallet = 999; game.commit()` |
+| `localStorage.clear()` | 저장·설정·최고 기록 초기화 |
 
 ## 연출 요약 (3D)
 - **릴 창**: 칸 배경은 거의 검정, 심볼은 채도 높은 32x32 픽셀 아트(자체 발광, 팔레트·디더링 제외), 굵은 주황 테두리.
@@ -87,7 +101,24 @@ python3 -m http.server 8000     # → http://localhost:8000
 - 의자 중심으로 정면(슬롯) / 오른쪽(선반) / 뒤(전화) / 왼쪽(ATM)을 90°씩 0.35초에 돈다 (화살표·드래그). 레버는 슬롯머신 오른쪽 옆에 있다.
 - 화폐는 `assets/sprites/coin.png`(16x20)·`coin_spin.png`(68x20)로 표시하며, 파일이 없으면 코드로 그린 동전을 쓴다 (`js/coin.js`). 변환: `python3 tools/make_coin_sprites.py <정지 이미지> <회전 시트>`.
 - 당첨 단계는 스핀 누적 당첨 / 현재 빚 비율로 0(<10%) 1(≥10%) 2(≥20%) 3(≥50%) 4(≥100%) 5(≥200%). 개발 콘솔에서 `forceStage(0~5)`로 강제 발동.
-- 파티클은 `js/render/particles.js` (인스턴싱, 최대 400개).
+- 파티클은 `js/render/particles.js` (인스턴싱, 최대 400개; 저사양 모드에서는 220개).
+
+## 사운드 (`js/audio.js`)
+- 모든 소리는 하나의 오디오 매니저를 거친다. 채널 3개(효과음 / 배경음 / UI음)에 각각 볼륨이 있고, 동시 발음 수를 제한한다.
+- `assets/sounds/<이름>.mp3|ogg` 가 있으면 이름으로 자동 연결, 없으면 Web Audio 합성음 (현재는 전부 합성). 이름 목록은 `assets/sounds/README.md`.
+- 아이패드는 첫 터치에서 오디오를 깨운다 (타이틀 첫 탭). 앱이 백그라운드로 가면 소리가 멈추고, 돌아오면 이어진다.
+- 항상 깔리는 낮은 기계 웅웅 + 형광등 지직거림이 있고, 바라보는 방향의 기계가 조금 더 크게 들린다. 마지막 라운드에서 빚이 모자라면 배경음이 점점 낮아지고 남은 스핀이 적을수록 심장박동이 빨라진다.
+
+## 저장 / 이어하기 (`js/game.js`, `js/storage.js`)
+- 라운드 종료 · 상점 구매 · ATM 입금 · 전화 거래 등 상태가 바뀔 때마다 자동 저장 (기한·라운드·남은 스핀·지갑·입금·티켓·부적과 부적별 상태·거래·선반 재고·무료 새로고침 사용 여부).
+- **스핀 연출 중에는 결과를 저장하지 않는다.** 시작할 때 "스핀 1회 소모, 당첨 없음" 상태만 먼저 적고 연출이 끝난 뒤 진짜 상태를 저장한다 (앱을 닫고 다시 돌리는 꼼수 방지).
+- 저장 버전(`SAVE_VERSION`)이 다르거나 깨진 데이터는 조용히 버리고 새 게임. 게임오버가 되면 저장을 지운다.
+- 최고 기록(도달한 기한 / 최대 단일 스핀 당첨)은 따로 저장되어 타이틀 슬롯머신 LED 에 `BEST 4 / 12,345` 로 나온다.
+
+## 성능 / 기기
+- 목표 60fps. 평균 40fps 미만이 3초 이어지면 자동 **저사양 모드**(파티클 수 감소 + 내부 렌더 해상도 360 → 288).
+- 회전·리사이즈·앱 전환에서도 화면이 깨지지 않는다. 플레이 중 더블탭/핀치 줌·길게 눌러 메뉴·글자 선택·당겨서 새로고침은 막혀 있다.
+- `manifest.json` + `apple-touch-icon.png`: 아이패드 Safari 에서 **공유 → 홈 화면에 추가** 하면 전체 화면 앱으로 실행된다.
 
 ## 테스트
 ```
@@ -109,7 +140,7 @@ node --test tests/*.test.mjs     # 또는 npm test
 | `js/ui3d.js` | 3D 화면 컨트롤러: 시점 드래그, 탭 레이캐스트, 스핀 연출, 자막/패널 |
 | `js/render/ps1.js` | 저해상도(짧은 변 360px) 렌더 타깃 + 정점 스내핑 + 16색 팔레트·Bayer 디더·노이즈·비네팅. 알파 마커 3단계: 일반 / 화면 요소(최대 밝기 = LED 글자의 60%) / 글자 획(팔레트·디더링 제외) |
 | `js/render/display.js` | 2레이어 디스플레이: 배경(팔레트·디더링) + 글자 획(후처리 제외, LED/ATM 숫자·버튼 라벨만) |
-| `js/audio.js` | 효과음 (assets/sounds/*.mp3 가 있으면 사용, 없으면 Web Audio 합성) |
+| `js/audio.js` | 오디오 매니저: 3채널 볼륨 · 합성음/파일 자동 연결 · 배경음(웅웅·형광등·바람) · 심장박동 · 폴리포니 제한 |
 | `js/paytable.js` · `js/render/paytable.js` | 지급표 데이터(게임 데이터에서 자동 생성) / 벽에 붙은 구겨진 A4 종이 + 잉크 글자 |
 | `js/intro.js` | 타이틀 화면 · 오프닝 연출 · 건너뛰기 (방 안에서 카메라/조명/기계 전원을 직접 제어) |
 | `js/sim.js` | 개발용 통과율 시뮬레이터 |
@@ -128,10 +159,10 @@ assets/images/symbols/cherry.png  lemon / bell / gem / seven / key / skull
 assets/images/charms/<id>.png     rabbit eye spoon lottery tooth voodoo pocketwatch card moth cap wristwatch candle
 assets/models/<table|chair|ashtray|cigarette|pillbottle|coffeemug|newspaper|phone|bulb|fluorescent|box01|box02|trashbag|beercan>.glb
 assets/textures/<wall_concrete|floor_concrete|metal_rust|...>.png   (목록은 js/render/textures.js 의 PROCEDURAL)
-assets/sounds/<pattern|coin|again|stage|flash|whoosh>.mp3   (없으면 합성음)
+assets/sounds/<lever|reel_spin|reel_stop|win_small|win_pattern|jackpot|coin|coin_rain|skull|ticket|phone_ring|phone_voice|atm_beep|atm_receipt|shop_buy|trapdoor|ambience_hum|fluorescent_buzz|heartbeat|wind>.mp3|ogg   (없으면 합성음)
 ```
 
-파일을 지우면 자동으로 코드 생성본으로 돌아갑니다. 출처·라이선스는 `assets/CREDITS.md`.
+**`assets/` 에 파일을 추가하거나 지운 뒤에는 `npm run manifest`** 로 `assets/manifest.json` 을 다시 만든다 (정적 호스팅은 폴더 목록을 못 줘서, 목록에 있는 파일만 요청 → 없는 파일 404 가 콘솔에 남지 않는다). 파일을 지우면 자동으로 코드 생성본으로 돌아갑니다. 출처·라이선스는 `assets/CREDITS.md`.
 
 ## GitHub Pages 배포
 1. 이 저장소를 GitHub에 push (index.html이 저장소 루트에 있어야 함).

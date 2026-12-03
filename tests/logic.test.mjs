@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, defaultMods, anticipation, buildWeights, rollGrid, skullChance } from '../js/slot.js';
 import { baseDebt, SYMBOLS, ROUND_OPTIONS, ROUNDS_PER_DEADLINE } from '../js/config.js';
-import { Game } from '../js/game.js';
+import { Game, validateSave } from '../js/game.js';
 import { CHARMS } from '../js/charms.js';
 import { playDeadline } from '../js/sim.js';
 
@@ -668,4 +668,43 @@ test('스핀에 행운 적용: 강제 행운 15 → 잭팟, 풋고추는 9번 �
   assert.equal(k.state.charms.length, 0); assert.equal(k.state.spinsLeft, before - 1);
   const f = new Game({ rng: seeded(2), luckRng: () => 0.01 }); f.newGame(); f.chooseRound('many'); f.addCharm('fakecoin');
   const b2 = f.state.spinsLeft; f.spin(); assert.equal(f.state.spinsLeft, b2);   // -1 + 1
+});
+
+// ── 저장 / 이어하기 ─────────────────────────────────────────
+const memStore = () => { const m = { save: null, best: null, writes: 0 }; return { m, save: st => { m.save = JSON.parse(JSON.stringify(st)); m.writes++; return true; }, load: () => m.save, clear: () => { m.save = null; }, loadBest: () => m.best, saveBest: b => { m.best = b; } }; };
+
+test('저장: 라운드 중 상태·부적 상태가 그대로 복원된다', () => {
+  const st = memStore(), g = new Game({ rng: seeded(5), storage: st }); g.newGame(); g.chooseRound('many');
+  g.addCharm('cap'); g.addCharm('chili'); g.state.charms.find(c => c.id === 'chili').fired = 4; g.state.charms.find(c => c.id === 'cap').bonus = 5;
+  g.state.tickets = 7; g.state.refreshFreeUsed = true; g.state.wallet = 123; g.commit();
+  const h = new Game({ rng: seeded(6), storage: st });
+  assert.equal(validateSave(st.m.save), true);
+  assert.equal(h.loadState(st.m.save), true);
+  assert.equal(h.state.wallet, 123); assert.equal(h.state.tickets, 7); assert.equal(h.state.refreshFreeUsed, true);
+  assert.equal(h.state.charms.find(c => c.id === 'chili').fired, 4); assert.equal(h.state.charms.find(c => c.id === 'cap').bonus, 5);
+  assert.equal(h.state.spinsLeft, g.state.spinsLeft); assert.deepEqual(h.state.shop, g.state.shop);
+});
+
+test('저장: 버전이 다르거나 깨진 데이터는 조용히 무시, 게임오버는 저장을 지운다', () => {
+  const st = memStore(), g = new Game({ rng: seeded(5), storage: st }); g.newGame();
+  const good = JSON.parse(JSON.stringify(st.m.save));
+  for (const bad of [null, 'x', {}, { ...good, version: 1 }, { ...good, phase: 'nope' }, { ...good, wallet: 'abc' }, { ...good, charms: [{ id: 'zzz' }] }, { ...good, debt: -5 }]) assert.equal(new Game().loadState(bad), false);
+  g.state.charms = []; g.state.deposited = 0; g.state.wallet = 0; g.state.phase = 'spin'; g.state.spinsLeft = 0; g.failDeadline();
+  assert.equal(g.state.phase, 'gameover'); assert.equal(st.m.save, null);
+  assert.equal(st.m.best.deadline, 1);
+});
+
+test('저장: 스핀 연출 중에는 결과를 저장하지 않는다 (스핀 1회 소모·당첨 없음으로 먼저 기록 → 끝난 뒤 진짜 저장)', () => {
+  const st = memStore(), g = new Game({ rng: seeded(3), storage: st }); g.newGame(); g.chooseRound('many');
+  const spins = g.state.spinsLeft, wallet = g.state.wallet;
+  g.beginSpinHold(); g.forceNextGrid(grid(`
+    C C C L B
+    7 L B G K
+    B G 7 C L`));
+  const r = g.spin();
+  assert.equal(st.m.save.spinsLeft, spins - 1); assert.equal(st.m.save.wallet, wallet);   // 연출 중 저장본: 당첨금이 없다
+  assert.ok(r.payout > 0);
+  g.endSpinHold();
+  assert.equal(st.m.save.wallet, wallet + r.payout); assert.equal(st.m.save.stats.spins, 1);
+  assert.equal(st.m.save.stats.patternCounts.h, 1);                                      // 가장 많이 나온 패턴 통계
 });

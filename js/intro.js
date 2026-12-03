@@ -108,6 +108,10 @@ export class Director {
     ui.screen.setMode('title');
     ui.machine.setScreenGain(0.72);                 // 희미하게
     ui.machine.setContinue(hasSave);
+    const best = this.storage.loadBest();
+    ui.screen.bestText = best && best.deadline ? `BEST ${best.deadline} / ${String(Math.round(best.biggestWin || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}` : null;
+    ui.machine.led.setBest(best);                    // 최고 기록: 전원이 꺼진 방에서 LED 만 희미하게 "BEST 4 / 12,345"
+    if (best && best.deadline) ui.machine.led.setPower(true);
     ui.updateOutline(true);
   }
 
@@ -130,7 +134,7 @@ export class Director {
       }
       await new Promise(r => setTimeout(r, 450));
       ui.screen.setMode('dark'); audio.play('click');
-      ui.machine.setContinue(false);
+      ui.machine.setContinue(false); ui.machine.led.setBest(null);
       this.starting = false;
       ui.game.newGame();
       this.runIntro(this.storage.introSeen() ? 'short' : 'full');
@@ -142,12 +146,13 @@ export class Director {
   /** 이어하기: 오프닝 없이 저장된 지점부터 */
   continueSave() {
     const ui = this.ui;
-    ui.machine.pressButton();
+    ui.machine.pressButton(); ui.machine.led.setBest(null);
     audio.unlock(); audio.play('boot', { step: 2 });
     if (!ui.game.loadState(this.storage.load())) { ui.game.newGame(); this.runIntro(this.storage.introSeen() ? 'short' : 'full'); return; }
     this.room.hatch.setOpen(0);
     this.endCine();
-    ui.say('…다시, 그 방이다. 하던 곳부터.');
+    ui.say('다시 그 방이다. 하던 곳부터.');
+    ui.afterLoad();
   }
 
   // ── 오프닝 ──────────────────────────────────────────────
@@ -160,7 +165,7 @@ export class Director {
     ui.cine = { kind: 'intro', light: 0, amb: 0, noFlicker: true, allowLook: false, ops: new Set(), hint: '', onTap: a => this.onTap(a) };
     document.body.classList.add('cine');
     ui.closePanel(); ui.resetFx();
-    ui.screen.setMode('dark'); ui.machine.setScreenGain(1); ui.machine.setContinue(false);
+    ui.screen.setMode('dark'); ui.machine.setScreenGain(1); ui.machine.setContinue(false); ui.machine.led.setBest(null);
     this.power(false);
     room.hatch.setOpen(1);
     room.phone.setRinging(false);

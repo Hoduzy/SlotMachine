@@ -76,3 +76,23 @@
 ## 동전 스프라이트 (사용자 제공)
 - `sprites/coin.png` (16x20), `sprites/coin_spin.png` (68x20, 17px 4프레임): 사용자가 올린 `IMG_1308.png`, `IMG_1313.png`를 `tools/make_coin_sprites.py`로 박스 축소·5색 팔레트·이진 알파 변환한 것.
 - 원본은 `originals/coin_still_original.png`, `originals/coin_spin_original.png`로 보관.
+
+---
+
+## 소리 (`assets/sounds/`)
+- 현재 **외부 소리 파일은 하나도 쓰지 않는다.** 모든 소리는 `js/audio.js` 가 Web Audio 로 합성한다 (저작권 문제 없음).
+- `assets/sounds/<이름>.mp3` 또는 `.ogg` 를 넣고 `npm run manifest` 를 돌리면 그 이름의 합성음을 대신 쓴다. 파일을 넣게 되면 **여기에 출처와 라이선스를 반드시 적을 것.**
+
+## 아이콘 (`assets/icons/`, `apple-touch-icon.png`)
+- 이 프로젝트에서 직접 그린 픽셀 슬롯머신 아이콘 (Pillow 로 생성). 외부 소스 없음.
+
+## 코드 / 라이브러리
+- **three.js r160** — MIT License. 빌드 없이 CDN(jsdelivr)에서 불러온다 (저장소에 포함하지 않음).
+- 릴 심볼·부적 아이콘, 슬롯머신·ATM·선반·LED·트랩도어 모델, 폰트(5×7 픽셀 폰트)는 모두 코드로 생성한 것이다.
+
+---
+
+## 라이선스가 확실하지 않은 파일 (공개 전 확인 필요)
+1. `assets/models/*.glb` 14개 (Devil's Work.shop 팩) — 팩 라이선스는 "에셋 재배포 금지"다. 공개 저장소 / GitHub Pages 로 모델 파일이 그대로 내려가는 것은 **제작자 구두 허용**을 받았다고 프로젝트 소유자가 확인했지만, 이를 증명하는 **서면 기록이 저장소에 없다.** 허용 메일/메시지를 따로 보관해 둘 것.
+2. `assets/sprites/coin.png`, `assets/sprites/coin_spin.png` 및 `assets/originals/*` — 프로젝트 소유자가 제공한 이미지(`IMG_1308.png`, `IMG_1313.png`)를 가공한 것이다. 원본의 제작자/출처/라이선스를 이 저장소에서는 **확인할 수 없다.** 직접 만든 것이 아니라면 교체하거나 출처를 확인할 것.
+3. `assets/textures/*` (CC0) 는 문제 없음. 위 1·2 외에 불확실한 파일은 없다.

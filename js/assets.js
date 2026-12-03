@@ -14,21 +14,30 @@ export const ASSET_PATHS = {
   sprite: name => `assets/sprites/${name}.png`,
   model: name => `assets/models/${name}.glb`,
   sound: name => `assets/sounds/${name}.mp3`,
+  soundOgg: name => `assets/sounds/${name}.ogg`,
 };
+
+// 정적 호스팅(GitHub Pages)은 폴더 목록을 못 주고, 없는 파일을 요청하면 콘솔에 404 가 남는다.
+// 그래서 assets/manifest.json(= `npm run manifest` 로 생성) 에 있는 파일만 요청한다. 매니페스트가 없으면 예전처럼 시도한다.
+let manifest = null;
+export const manifestReady = (typeof fetch === 'undefined' ? Promise.resolve() : fetch('assets/manifest.json')
+  .then(r => (r.ok ? r.json() : null)).then(j => { if (j && Array.isArray(j.files)) manifest = new Set(j.files); }).catch(() => {}));
+/** 이 경로의 에셋 파일이 있는가 (매니페스트를 못 읽었으면 true — 그냥 시도) */
+export async function hasAsset(path) { await manifestReady; return !manifest || manifest.has(path); }
 
 const imageCache = new Map();
 
 /** 이미지가 있으면 HTMLImageElement, 없으면 null 로 resolve (절대 reject 안 함) */
 export function loadImageAsset(path) {
   if (imageCache.has(path)) return imageCache.get(path);
-  const p = new Promise(resolve => {
+  const p = hasAsset(path).then(ok => (!ok ? null : new Promise(resolve => {
     try {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = path;
     } catch (e) { resolve(null); }
-  });
+  })));
   imageCache.set(path, p);
   return p;
 }
