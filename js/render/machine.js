@@ -19,7 +19,6 @@ import { drawSegCharLayers, drawSegTextLayers, padNum, LED_ON, LED_BG } from './
 import { drawText, drawTextOutlined, fitScale, frameRect, fmtNum, textWidth } from './pixfont.js';
 import { makeDisplay } from './display.js';
 import { drawCoin, coinWidth } from '../coin.js';
-import { hangulSprite } from './hangul.js';
 import { CoinShower } from './shower.js';
 
 const CELL = 32, BORDER = 4;                       // 아이콘(32px)이 셀에 1:1 로 들어간다
@@ -114,12 +113,6 @@ class FxLayer {
     this.popups.push({ text, x: GX0 + c * CELL + CELL / 2, y: GY0 + r * CELL + CELL / 2, t: 0, dur: 0.8 });
     if (this.popups.length > 10) this.popups.shift();
   }
-  /** 패턴 이름 라벨 (한글): 칸 위에 작게 떴다가 사라진다. big 이면 크게(지상·천상·눈) */
-  name(text, cell, big = false) {
-    const [r, c] = cell || [1, 2];
-    this.popups.push({ kind: 'name', text, big, x: GX0 + c * CELL + CELL / 2, y: GY0 + r * CELL + CELL / 2, t: 0, dur: big ? 0.95 : 0.6 });
-    if (this.popups.length > 14) this.popups.shift();
-  }
   setAgain(n) { this.againN = n; this.dirty = true; }
   setTotal(n) { this.total = n > 0 ? fmtNum(n) : null; this.dirty = true; }
   clear() { this.popups.length = 0; this.againN = 0; this.total = null; this.dirty = true; }
@@ -153,13 +146,6 @@ class FxLayer {
     for (const p of this.popups) {
       const k = p.t / p.dur;
       x.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
-      if (p.kind === 'name') {                                           // 패턴 이름: 작게(10px) / 크게(22px, 살짝 커지며 등장)
-        const spr = hangulSprite(p.text, p.big ? 22 : 10, '#ffb02e', '#3a1200');
-        const pop = p.big ? 1 + Math.max(0, 0.25 - k * 1.2) : 1;
-        const w = Math.round(spr.width * pop), h = Math.round(spr.height * pop);
-        x.drawImage(spr, Math.round(p.x - w / 2), Math.round(p.y - (p.big ? 22 : 17) - h - 3 * k), w, h);      // 당첨금 숫자 바로 위
-        continue;
-      }
       const s = fitScale(p.text, 64, 3, 2), px = Math.round(p.x), py = Math.round(p.y - 20 * k - s * 3.5);
       drawTextOutlined(x, p.text, px + 1, py + 3, s, '#000', '#000', 'center', 2, true);       // 그림자
       drawTextOutlined(x, p.text, px, py, s, POP_RED, POP_OUT, 'center', 2, true);
@@ -265,9 +251,6 @@ export class ReelScreen {
   /** 분홍 굵은 숫자 + 어두운 빨강 외곽선, 그리드 중앙 근처에서 떠올랐다 사라진다 */
   /** 당첨금 숫자: 해당 패턴의 가운데 칸(cell = [행, 열]) 위에 떠 있는 별도 레이어로, 0.8초 동안 위로 떠오르며 사라진다 */
   popup(text, cell) { this.fx.popup(text, cell); }
-
-  /** 패턴 이름 라벨 (cell 은 소수 가능) */
-  patternName(text, cell, big) { this.fx.name(text, cell, big); }
 
   /** 칸(행,열) 중심의 월드 좌표 — 파티클이 그 칸에서 튀어나오게 */
   cellCanvasPos(r, c) { return [GX0 + c * CELL + CELL / 2, GY0 + r * CELL + CELL / 2]; }
